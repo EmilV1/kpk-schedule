@@ -24,16 +24,16 @@
     "displayCabinets": true,
     "displayTeachers": true,
     "isTeachersView": false,
-    "publishedDate": "2026-11-27T20:43:50.735754Z"
+    "publishedDate": "2026-11-29T07:25:36.551608Z"
   },
   "publicationUrl": "https://site.mstimetables.ru/01a058c16a6e7b1a8b8ae632e9e51329",
   "sourceUrl": "https://edu.tatar.ru/sovetcki/org6264",
-  "updatedAt": "2026-11-28T09:54:21.784Z",
+  "updatedAt": "2026-11-29T09:57:02.024Z",
   "counts": {
     "groups": 61,
-    "teachers": 144,
+    "teachers": 145,
     "photos": 33,
-    "scheduleTeachers": 145,
+    "scheduleTeachers": 146,
     "profiles": 78
   }
 }

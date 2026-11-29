@@ -2951,6 +2951,29 @@
     "hasProfile": false
   },
   {
+    "id": "s-149",
+    "scheduleId": 149,
+    "scheduleIds": [
+      149
+    ],
+    "fio": "Халитова Миляуша Фаритовна",
+    "shortFio": "Халитова М. Ф.",
+    "photo": null,
+    "position": "Преподаватель",
+    "department": "",
+    "educationLevel": "",
+    "specialization": "",
+    "qualification": "",
+    "totalExperience": "",
+    "teachingExperience": "",
+    "positionExperience": "",
+    "awards": "",
+    "retraining": "",
+    "disciplines": [],
+    "pageUrl": "",
+    "hasProfile": false
+  },
+  {
     "id": "s-140",
     "scheduleId": 140,
     "scheduleIds": [
