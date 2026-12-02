@@ -399,6 +399,19 @@ img {
   transform: scale(0.95);
 }
 
+.winter-ball-btn {
+  margin-left: -10px;
+  color: var(--accent);
+  background: var(--accent-softer);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+
+.winter-ball-btn:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+}
+
 /* ---------------------------------- Страница ------------------------------- */
 
 .app {
@@ -2747,6 +2760,12 @@ img {
 
   .nav__link {
     padding: 7px 10px;
+  }
+
+  .winter-ball-btn {
+    margin-left: -4px;
+    width: 38px;
+    height: 38px;
   }
 
   .app {

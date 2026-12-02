@@ -1572,7 +1572,7 @@ export function winterBallModalHTML() {
       <div class="modal__panel promo-modal" role="dialog" aria-modal="true" aria-labelledby="winter-ball-title">
         <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
         <div class="promo-modal__head">
-          <div class="promo-modal__badge" aria-hidden="true">${icon('sparkle')}</div>
+          <div class="promo-modal__badge" aria-hidden="true">${icon('snowflake')}</div>
           <span class="promo-modal__eyebrow">Зимний бал · КПК</span>
         </div>
         <h2 class="promo-modal__title" id="winter-ball-title">Поиск пары на зимний бал</h2>

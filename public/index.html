@@ -124,6 +124,11 @@
         <rect x="9" y="9" width="11" height="11" rx="2" />
         <path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4" />
       </symbol>
+      <symbol id="i-snowflake" viewBox="0 0 24 24">
+        <path d="M12 2v20M2 12h20" />
+        <path d="m5.6 5.6 12.8 12.8M18.4 5.6 5.6 18.4" />
+        <path d="m9.5 4.5 2.5 2.5 2.5-2.5M9.5 19.5l2.5-2.5 2.5 2.5M4.5 9.5l2.5 2.5-2.5 2.5M19.5 9.5 17 12l2.5 2.5" />
+      </symbol>
     </svg>
 
     <header class="topbar">
@@ -150,6 +155,16 @@
             <span>Карта</span>
           </a>
         </nav>
+
+        <button
+          class="icon-btn winter-ball-btn"
+          type="button"
+          data-open-winter-ball
+          aria-label="Зимний бал — поиск пары"
+          title="Зимний бал — поиск пары"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-snowflake"></use></svg>
+        </button>
 
         <div class="topbar__actions">
           <button class="group-pill" id="group-pill" type="button" hidden>

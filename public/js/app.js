@@ -557,6 +557,10 @@ function closeModal() {
   lastFocused = null;
 }
 
+function openWinterBallModal() {
+  openModal(winterBallModalHTML());
+}
+
 /**
  * Показывает приглашение на сайт зимнего бала, если с последнего закрытия прошло больше 2 дней.
  */
@@ -564,7 +568,7 @@ function maybeOpenWinterBallModal() {
   if ($('.modal')) return;
   const dismissedAt = Number(storage.get(WINTER_BALL_DISMISSED_KEY, 0)) || 0;
   if (Date.now() - dismissedAt < WINTER_BALL_TTL_MS) return;
-  openModal(winterBallModalHTML());
+  openWinterBallModal();
 }
 
 function openPicker() {
@@ -1046,6 +1050,12 @@ function onDocumentClick(event) {
   const openPickerButton = target.closest('[data-open-picker]');
   if (openPickerButton) {
     openPicker();
+    return;
+  }
+
+  const openWinterBallButton = target.closest('[data-open-winter-ball]');
+  if (openWinterBallButton) {
+    openWinterBallModal();
     return;
   }
 
