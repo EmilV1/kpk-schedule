@@ -1560,6 +1560,40 @@ export function mapView(state) {
   `;
 }
 
+export const WINTER_BALL_URL = 'https://winter-ball.kpk-college.workers.dev/';
+
+/**
+ * Модальное окно-приглашение на неофициальный сайт поиска пары на зимний бал.
+ */
+export function winterBallModalHTML() {
+  return `
+    <div class="modal" data-modal="winter-ball">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel promo-modal" role="dialog" aria-modal="true" aria-labelledby="winter-ball-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="promo-modal__head">
+          <div class="promo-modal__badge" aria-hidden="true">${icon('sparkle')}</div>
+          <span class="promo-modal__eyebrow">Зимний бал · КПК</span>
+        </div>
+        <h2 class="promo-modal__title" id="winter-ball-title">Поиск пары на зимний бал</h2>
+        <p class="promo-modal__text">
+          Появился неофициальный сайт для поиска пары на зимний бал. Загляните туда и посоветуйте его друзьям и одногруппникам!
+        </p>
+        <div class="promo-modal__actions">
+          <a
+            class="btn btn--primary"
+            href="${WINTER_BALL_URL}"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-winter-ball-visit
+          >${icon('external', 'icon--sm')}<span>Посетить</span></a>
+          <button class="btn btn--ghost" type="button" data-close-modal>Закрыть</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /* ------------------------------------------------------------------ */
 /* Футер                                                               */
 /* ------------------------------------------------------------------ */

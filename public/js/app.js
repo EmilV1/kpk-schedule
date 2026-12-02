@@ -25,10 +25,13 @@ import {
   teacherScheduleView,
   teachersView,
   welcomeView,
+  winterBallModalHTML,
 } from './views.js';
 
 const CURRENT_WEEK_KEY = 'kpk:group';
 const FAVORITES_KEY = 'kpk:favorites';
+const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
+const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 
 const state = {
   ready: false,
@@ -541,13 +544,27 @@ function openModal(html) {
 
 function closeModal() {
   const root = $('#modal-root');
-  const hadModal = Boolean(root && root.querySelector('.modal'));
+  const activeModal = root ? root.querySelector('.modal') : null;
+  if (activeModal?.dataset.modal === 'winter-ball') {
+    storage.set(WINTER_BALL_DISMISSED_KEY, Date.now());
+  }
+  const hadModal = Boolean(activeModal);
   if (root) root.innerHTML = '';
   document.body.style.overflow = '';
   if (hadModal && lastFocused && document.contains(lastFocused)) {
     lastFocused.focus({ preventScroll: true });
   }
   lastFocused = null;
+}
+
+/**
+ * Показывает приглашение на сайт зимнего бала, если с последнего закрытия прошло больше 2 дней.
+ */
+function maybeOpenWinterBallModal() {
+  if ($('.modal')) return;
+  const dismissedAt = Number(storage.get(WINTER_BALL_DISMISSED_KEY, 0)) || 0;
+  if (Date.now() - dismissedAt < WINTER_BALL_TTL_MS) return;
+  openModal(winterBallModalHTML());
 }
 
 function openPicker() {
@@ -887,6 +904,12 @@ function onDocumentClick(event) {
     return;
   }
 
+  const winterBallVisit = target.closest('[data-winter-ball-visit]');
+  if (winterBallVisit) {
+    closeModal();
+    return;
+  }
+
   const teacherScheduleButton = target.closest('[data-teacher-schedule]');
   if (teacherScheduleButton) {
     const id = teacherScheduleButton.dataset.teacherSchedule;
@@ -1153,6 +1176,7 @@ async function init() {
     state.ready = true;
     state.bootstrapError = null;
     await applyRoute();
+    maybeOpenWinterBallModal();
 
     if (!liveTimer) liveTimer = setInterval(tick, 1000);
     if (!autoRefreshTimer) autoRefreshTimer = setInterval(autoRefresh, 120000);

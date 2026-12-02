@@ -1832,7 +1832,7 @@ img {
 .modal {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 160;
   display: grid;
   place-items: center;
   padding: 20px;
@@ -1863,6 +1863,68 @@ img {
 
 .modal__panel.route-modal {
   max-width: 900px;
+}
+
+.modal__panel.promo-modal {
+  max-width: 460px;
+  padding: 28px;
+}
+
+.promo-modal__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 40px;
+}
+
+.promo-modal__badge {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: linear-gradient(140deg, var(--accent-soft), var(--surface-3));
+  color: var(--accent);
+}
+
+.promo-modal__badge .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.promo-modal__eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+
+.promo-modal__title {
+  margin-top: 16px;
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.promo-modal__text {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
+
+.promo-modal__actions {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.promo-modal__actions .btn {
+  flex: 1 1 0;
 }
 
 .modal__close {
@@ -2893,6 +2955,11 @@ img {
 
   .route-modal .modal__panel {
     border-radius: 26px 26px 0 0;
+  }
+
+  .modal__panel.promo-modal {
+    max-width: none;
+    padding: 24px 20px calc(22px + env(safe-area-inset-bottom, 0px));
   }
 
   .picker__head {
