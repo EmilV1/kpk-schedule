@@ -390,6 +390,23 @@ function liveMetaParts(lesson, mode) {
   return parts;
 }
 
+function liveSnowHTML() {
+  return `
+    <div class="live__snow" aria-hidden="true">
+      <svg class="live__snow-svg" viewBox="0 0 1000 44" preserveAspectRatio="none" focusable="false">
+        <path
+          class="live__snow-back"
+          d="M0,26 C35,8 88,6 142,15 C198,24 248,6 314,12 C378,18 424,5 496,13 C568,21 618,4 692,13 C756,21 816,7 882,12 C936,16 974,10 1000,26 L1000,30 L0,30 Z"
+        />
+        <path
+          class="live__snow-front"
+          d="M0,24 C22,12 64,10 108,16 C158,23 202,9 266,15 C326,21 378,8 446,16 C512,24 568,9 638,16 C704,23 764,9 834,15 C896,21 948,11 1000,24 C996,33 980,34 964,29 C948,24 934,37 912,34 C892,31 878,24 854,28 C828,32 812,41 786,35 C762,29 748,24 720,29 C692,34 676,38 648,31 C624,25 604,26 580,33 C556,40 532,33 508,28 C482,23 462,36 436,34 C412,32 396,24 370,28 C342,32 324,40 296,33 C272,27 254,25 228,31 C202,37 182,36 158,29 C136,23 118,35 92,33 C68,31 52,25 28,29 C14,31 4,30 0,24 Z"
+        />
+      </svg>
+    </div>
+  `;
+}
+
 export function liveBannerHTML(live, { mode = 'group', isCurrentWeek = true, lessons = [] } = {}) {
   const now = collegeNow();
   const progress = liveProgress(live, now);
@@ -453,6 +470,7 @@ export function liveBannerHTML(live, { mode = 'group', isCurrentWeek = true, les
 
   return `
     <section class="${className}" id="live-banner" data-live-kind="${live.kind}">
+      ${liveSnowHTML()}
       <div class="live__glow" aria-hidden="true"></div>
       <div class="live__main">
         <div class="live__status">${dot ? '<span class="pulse" aria-hidden="true"></span>' : ''}${e(status)}</div>

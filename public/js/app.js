@@ -814,6 +814,103 @@ function setupShareBanner() {
   });
 }
 
+/**
+ * Лёгкий ненавязчивый снегопад на фоне (уважает prefers-reduced-motion и скрытие вкладки).
+ */
+function setupSnowfall() {
+  const canvas = $('#ny-snow');
+  if (!canvas) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  let width = 0;
+  let height = 0;
+  let flakes = [];
+  let rafId = 0;
+  let lastTs = 0;
+
+  function makeFlake(randomY = false) {
+    return {
+      x: Math.random() * width,
+      y: randomY ? Math.random() * height : -8 - Math.random() * 24,
+      r: 1.2 + Math.random() * 2.1,
+      vy: 14 + Math.random() * 22,
+      vx: -6 + Math.random() * 12,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.25 + Math.random() * 0.45,
+    };
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const targetCount = width < 640 ? 24 : 38;
+    if (flakes.length < targetCount) {
+      while (flakes.length < targetCount) flakes.push(makeFlake(true));
+    } else if (flakes.length > targetCount) {
+      flakes.length = targetCount;
+    }
+  }
+
+  function frame(ts) {
+    if (document.hidden) {
+      rafId = 0;
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 0.016;
+    lastTs = ts;
+
+    ctx.clearRect(0, 0, width, height);
+    const dark = currentTheme() === 'dark';
+    const rgb = dark ? '226, 239, 255' : '118, 152, 214';
+
+    for (const f of flakes) {
+      f.phase += dt * 0.9;
+      f.y += f.vy * dt;
+      f.x += (f.vx + Math.sin(f.phase) * 9) * dt;
+
+      if (f.y > height + 10) {
+        f.y = -8;
+        f.x = Math.random() * width;
+      } else if (f.x < -10) {
+        f.x = width + 8;
+      } else if (f.x > width + 10) {
+        f.x = -8;
+      }
+
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${rgb}, ${(dark ? f.alpha : f.alpha * 0.65).toFixed(2)})`;
+      ctx.fill();
+    }
+
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (!rafId && !document.hidden) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  resize();
+  window.addEventListener('resize', debounce(resize, 180));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) start();
+  });
+  start();
+}
+
 /* ------------------------------------------------------------------ */
 /* Живой таймер                                                        */
 /* ------------------------------------------------------------------ */
@@ -1174,6 +1271,7 @@ function retryData() {
 
 async function init() {
   applyTheme(currentTheme());
+  setupSnowfall();
   setupShareBanner();
   render();
 
