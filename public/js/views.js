@@ -1717,6 +1717,39 @@ export function mapView(state) {
 export const WINTER_BALL_URL = 'https://winter-ball.kpk-college.workers.dev/';
 
 /**
+ * Одноразовое модальное окно с анонсом обновления сайта и гифкой-демонстрацией.
+ */
+export function updateModalHTML() {
+  return `
+    <div class="modal" data-modal="site-update">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="promo-modal__head">
+          <div class="promo-modal__badge" aria-hidden="true">${icon('sparkle')}</div>
+          <span class="promo-modal__eyebrow">Обновление сайта</span>
+        </div>
+        <h2 class="promo-modal__title" id="update-modal-title">Личные заметки и ДЗ к урокам</h2>
+        <p class="promo-modal__text">
+          Теперь к любому уроку можно записать домашнее задание или заметку, отметить важное красной рамкой и сразу добавить на следующий урок. Все записи хранятся только у вас на устройстве.
+        </p>
+        <div class="update-modal__media">
+          <img
+            src="/images/notes-demo.gif"
+            alt="Демонстрация добавления заметки к уроку"
+            width="600"
+            height="360"
+          />
+        </div>
+        <div class="update-modal__actions">
+          <button class="btn btn--primary" type="button" data-close-modal>Хорошо</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
  * Модальное окно-приглашение на неофициальный сайт поиска пары на зимний бал.
  */
 export function winterBallModalHTML() {

@@ -29,6 +29,7 @@ import {
   teacherModalHTML,
   teacherScheduleView,
   teachersView,
+  updateModalHTML,
   welcomeView,
   winterBallModalHTML,
 } from './views.js';
@@ -36,6 +37,7 @@ import {
 const CURRENT_WEEK_KEY = 'kpk:group';
 const FAVORITES_KEY = 'kpk:favorites';
 const NOTES_KEY = 'kpk:lesson-notes';
+const UPDATE_SEEN_KEY = 'kpk:update-notes-seen';
 const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
 const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 
@@ -561,6 +563,8 @@ function closeModal() {
   const activeModal = root ? root.querySelector('.modal') : null;
   if (activeModal?.dataset.modal === 'winter-ball') {
     storage.set(WINTER_BALL_DISMISSED_KEY, Date.now());
+  } else if (activeModal?.dataset.modal === 'site-update') {
+    storage.set(UPDATE_SEEN_KEY, true);
   }
   const hadModal = Boolean(activeModal);
   if (root) root.innerHTML = '';
@@ -723,6 +727,16 @@ function deleteLessonNote() {
 
 function openWinterBallModal() {
   openModal(winterBallModalHTML());
+}
+
+/**
+ * Показывает одноразовое окно об обновлении сайта (только 1 раз).
+ */
+function maybeOpenUpdateModal() {
+  if ($('.modal')) return false;
+  if (storage.get(UPDATE_SEEN_KEY, false)) return false;
+  openModal(updateModalHTML());
+  return true;
 }
 
 /**
@@ -1466,7 +1480,9 @@ async function init() {
     state.ready = true;
     state.bootstrapError = null;
     await applyRoute();
-    maybeOpenWinterBallModal();
+    if (!maybeOpenUpdateModal()) {
+      maybeOpenWinterBallModal();
+    }
 
     if (!liveTimer) liveTimer = setInterval(tick, 1000);
     if (!autoRefreshTimer) autoRefreshTimer = setInterval(autoRefresh, 120000);
