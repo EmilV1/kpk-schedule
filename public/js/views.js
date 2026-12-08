@@ -471,7 +471,10 @@ export function liveBannerHTML(live, { mode = 'group', isCurrentWeek = true, les
   return `
     <section class="${className}" id="live-banner" data-live-kind="${live.kind}">
       ${liveSnowHTML()}
-      <div class="live__glow" aria-hidden="true"></div>
+      <div class="live__chrome" aria-hidden="true">
+        <div class="live__glow"></div>
+        <div class="live__progress"><span data-progress style="width:${progress}%"></span></div>
+      </div>
       <div class="live__main">
         <div class="live__status">${dot ? '<span class="pulse" aria-hidden="true"></span>' : ''}${e(status)}</div>
         <h2 class="live__title">${e(title)}</h2>
@@ -490,8 +493,135 @@ export function liveBannerHTML(live, { mode = 'group', isCurrentWeek = true, les
              </div>`
           : ''
       }
-      <div class="live__progress" aria-hidden="true"><span data-progress style="width:${progress}%"></span></div>
     </section>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Заметки и ДЗ к урокам                                               */
+/* ------------------------------------------------------------------ */
+
+export function lessonNoteKey(groupId, lesson) {
+  const subId = subgroupOf(lesson)?.id || '';
+  const subject = normalize(subjectOf(lesson));
+  return [
+    String(groupId || ''),
+    String(lesson.date || ''),
+    String(lesson.startTime || lesson.lessonNumber || ''),
+    String(subId),
+    subject,
+  ].join('|');
+}
+
+function lessonNoteSlotHTML(lesson, { mode = 'group', groupId = null, notes = null } = {}) {
+  if (mode !== 'group' || !groupId) return '';
+  const key = lessonNoteKey(groupId, lesson);
+  const note = notes && notes[key];
+  const lessonId = String(lesson.id);
+
+  if (note && note.text) {
+    const important = Boolean(note.important);
+    return `
+      <button
+        class="lesson-note is-filled ${important ? 'is-important' : ''}"
+        type="button"
+        data-open-note="${e(lessonId)}"
+        title="Редактировать заметку"
+      >
+        ${important ? '<span class="lesson-note__badge">важно</span>' : ''}
+        <span class="lesson-note__body">
+          <span class="lesson-note__text">${e(note.text)}</span>
+          <span class="lesson-note__action" aria-hidden="true">${icon('edit', 'icon--sm')}</span>
+        </span>
+      </button>
+    `;
+  }
+
+  return `
+    <button
+      class="lesson-note lesson-note--empty"
+      type="button"
+      data-open-note="${e(lessonId)}"
+      aria-label="Добавить ДЗ или заметку к уроку ${e(subjectOf(lesson))}"
+    >
+      <span class="lesson-note__placeholder">ДЗ или заметка…</span>
+      <span class="lesson-note__plus" aria-hidden="true">${icon('plus', 'icon--sm')}</span>
+    </button>
+  `;
+}
+
+export function noteModalHTML({ lesson, note = null, nextDateLabel = '' } = {}) {
+  if (!lesson) return '';
+  const isEdit = Boolean(note && note.text);
+  const subject = subjectOf(lesson);
+  const time =
+    lesson.startTime && lesson.endTime
+      ? `${lesson.startTime}–${lesson.endTime}`
+      : `${formatTime(lessonStart(lesson))}–${formatTime(lessonEnd(lesson))}`;
+  const dateText = lesson.date ? `${weekdayShort(lesson.date, true)}, ${formatDateFull(lesson.date)}` : '';
+  const meta = [dateText, time].filter(Boolean).join(' · ');
+  const text = isEdit ? note.text : '';
+  const important = Boolean(isEdit && note.important);
+
+  return `
+    <div class="modal" data-modal="lesson-note">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel note-modal" role="dialog" aria-modal="true" aria-labelledby="note-modal-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="note-modal__head">
+          <div class="note-modal__subject">${e(subject)}</div>
+          <h2 class="note-modal__title" id="note-modal-title">${isEdit ? 'Редактировать заметку' : 'ДЗ / заметка к уроку'}</h2>
+          ${meta ? `<p class="note-modal__meta">${e(meta)}</p>` : ''}
+        </div>
+
+        <div class="note-modal__field">
+          <label class="sr-only" for="note-text">Текст заметки или домашнего задания</label>
+          <textarea
+            id="note-text"
+            class="note-modal__textarea"
+            rows="3"
+            maxlength="500"
+            placeholder="Например, выполнить практику №1"
+          >${e(text)}</textarea>
+        </div>
+
+        <label class="note-switch" for="note-important">
+          <span class="note-switch__copy">
+            <span class="note-switch__label">Важно</span>
+            <span class="note-switch__hint">Выделит заметку красной рамкой и меткой «Важно»</span>
+          </span>
+          <span class="note-switch__control">
+            <input
+              type="checkbox"
+              id="note-important"
+              class="note-switch__input"
+              ${important ? 'checked' : ''}
+            />
+            <span class="note-switch__track" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        ${
+          !isEdit && nextDateLabel
+            ? `<p class="note-modal__next-hint">Следующий урок: <strong>${e(nextDateLabel)}</strong></p>`
+            : ''
+        }
+
+        <div class="note-modal__actions ${isEdit ? 'note-modal__actions--edit' : ''}">
+          ${
+            isEdit
+              ? `
+                <button class="btn btn--primary" type="button" data-note-save="current">Сохранить</button>
+                <button class="btn btn--danger" type="button" data-note-delete>${icon('trash', 'icon--sm')}<span>Удалить</span></button>
+              `
+              : `
+                <button class="btn btn--primary" type="button" data-note-save="next">На следующий урок</button>
+                <button class="btn btn--ghost" type="button" data-note-save="current">На текущий урок</button>
+              `
+          }
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -501,7 +631,7 @@ export function liveBannerHTML(live, { mode = 'group', isCurrentWeek = true, les
 
 function lessonCardHTML(
   lesson,
-  { mode = 'group', liveIds = new Set(), today = false, rooms = null, weekStart = null } = {}
+  { mode = 'group', liveIds = new Set(), today = false, rooms = null, weekStart = null, groupId = null, notes = null } = {}
 ) {
   const id = String(lesson.id);
   const isNow = liveIds.has(id);
@@ -533,6 +663,7 @@ function lessonCardHTML(
           ? `<div class="lesson__teacher">${people}</div>`
           : `<div class="lesson__teacher lesson__teacher--muted">${mode === 'teacher' ? 'Группа не указана' : 'Преподаватель не указан'}</div>`
       }
+      ${lessonNoteSlotHTML(lesson, { mode, groupId, notes })}
     </article>
   `;
 }
@@ -600,7 +731,7 @@ function cabinetRowHTML(cabinet, rooms, wrapperClass = 'lesson__meta-row') {
 
 function subgroupLessonCardHTML(
   lessons,
-  { liveIds = new Set(), today = false, rooms = null, weekStart = null } = {}
+  { liveIds = new Set(), today = false, rooms = null, weekStart = null, groupId = null, notes = null } = {}
 ) {
   const first = lessons[0];
   const ids = lessons.map((lesson) => String(lesson.id));
@@ -645,6 +776,7 @@ function subgroupLessonCardHTML(
           <div class="lesson__subgroup-teacher">${
             teacher || 'Преподаватель не указан'
           }</div>
+          ${lessonNoteSlotHTML(lesson, { mode: 'group', groupId, notes })}
         </div>
       `;
     })
@@ -707,7 +839,7 @@ function dayLessonsHTML(lessons, options) {
   return parts.join('');
 }
 
-function dayColumnHTML(dateKey, lessons, { mode, liveIds, mobileDay, rooms, weekStart }) {
+function dayColumnHTML(dateKey, lessons, { mode, liveIds, mobileDay, rooms, weekStart, groupId = null, notes = null }) {
   const now = collegeNow();
   const isToday = dateKey === now.date;
   const isMobileActive = mobileDay === dateKey;
@@ -728,6 +860,8 @@ function dayColumnHTML(dateKey, lessons, { mode, liveIds, mobileDay, rooms, week
                 today: isToday,
                 rooms,
                 weekStart,
+                groupId,
+                notes,
               })
             : `<div class="empty-day">${icon('inbox')}<span>Нет уроков</span></div>`
         }
@@ -847,6 +981,8 @@ export function scheduleView(state) {
                            mobileDay,
                            rooms: state.rooms,
                            weekStart: state.weekStart,
+                           groupId: group.id,
+                           notes: state.notes,
                          })
                        )
                        .join('')}

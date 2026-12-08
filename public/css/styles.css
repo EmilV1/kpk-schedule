@@ -727,6 +727,17 @@ img {
   background: color-mix(in srgb, var(--accent-soft) 70%, var(--accent) 10%);
 }
 
+.btn--danger {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  color: var(--danger);
+}
+
+.btn--danger:hover {
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+}
+
 .btn--sm {
   height: 34px;
   padding: 0 12px;
@@ -943,14 +954,21 @@ img {
   color: var(--muted);
 }
 
+.live__chrome {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
 .live__progress {
   position: absolute;
-  left: 1px;
-  right: 1px;
+  left: 0;
+  right: 0;
   bottom: 0;
   height: 4px;
-  border-radius: 0 0 calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px);
-  overflow: hidden;
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
@@ -966,8 +984,6 @@ img {
 .live__glow {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
   z-index: 0;
   pointer-events: none;
   opacity: 0;
@@ -1557,6 +1573,163 @@ img {
   opacity: 0.88;
 }
 
+/* Заметки и ДЗ на карточке урока */
+.lesson-note {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 9px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lesson-note--empty {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: transparent;
+  padding: 5px 6px 5px 9px;
+}
+
+.lesson-note--empty:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--accent-softer);
+}
+
+.lesson-note__placeholder {
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lesson-note--empty:hover .lesson-note__placeholder {
+  color: var(--text-soft);
+}
+
+.lesson-note__plus {
+  width: 21px;
+  height: 21px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--muted);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.lesson-note--empty:hover .lesson-note__plus {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lesson-note__plus .icon,
+.lesson-note__action .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.lesson-note.is-filled {
+  display: block;
+  padding: 8px 9px;
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+
+.lesson-note.is-filled:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.lesson-note__body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lesson-note__text {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1;
+}
+
+.lesson-note__action {
+  flex: none;
+  margin-top: 1px;
+  color: var(--faint);
+  transition: color 0.15s ease;
+}
+
+.lesson-note.is-filled:hover .lesson-note__action {
+  color: var(--accent);
+}
+
+.lesson-note.is-important {
+  margin-top: 13px;
+  border-color: color-mix(in srgb, var(--danger) 62%, var(--line));
+  background: linear-gradient(180deg, var(--surface), var(--danger-soft));
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--danger) 18%, transparent),
+    0 6px 16px -10px color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+.lesson-note.is-important:hover {
+  border-color: var(--danger);
+}
+
+.lesson-note.is-important .lesson-note__action {
+  color: color-mix(in srgb, var(--danger) 75%, var(--muted));
+}
+
+.lesson-note__badge {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(120deg, #ef4444, #dc2626);
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  box-shadow: 0 5px 12px -4px rgba(220, 38, 38, 0.7);
+  z-index: 2;
+}
+
+.lesson-note__badge::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.lesson__subgroup .lesson-note {
+  margin-top: 7px;
+}
+
+.lesson.is-now .lesson-note--empty {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
 .empty-day {
   display: flex;
   flex-direction: column;
@@ -2089,6 +2262,184 @@ img {
 }
 
 .promo-modal__actions .btn {
+  flex: 1 1 0;
+}
+
+/* Модалка заметки / ДЗ */
+.modal__panel.note-modal {
+  max-width: 470px;
+  padding: 26px;
+}
+
+.note-modal__head {
+  padding-right: 40px;
+}
+
+.note-modal__subject {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+
+.note-modal__title {
+  margin-top: 4px;
+  font-size: 19px;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.note-modal__meta {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.note-modal__field {
+  margin-top: 16px;
+}
+
+.note-modal__textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.note-modal__textarea::placeholder {
+  color: var(--faint);
+}
+
+.note-modal__textarea:focus {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.note-switch {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.note-switch:has(.note-switch__input:checked) {
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--line));
+  background: var(--danger-soft);
+}
+
+.note-switch__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note-switch__label {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.note-switch__hint {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.note-switch__control {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+}
+
+.note-switch__input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.note-switch__track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background 0.2s ease;
+}
+
+.note-switch__track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.25);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.note-switch__input:checked + .note-switch__track {
+  background: var(--danger);
+}
+
+.note-switch__input:checked + .note-switch__track::after {
+  transform: translateX(18px);
+}
+
+.note-switch__input:focus-visible + .note-switch__track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.note-modal__next-hint {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note-modal__next-hint strong {
+  color: var(--text-soft);
+  font-weight: 650;
+}
+
+.note-modal__actions {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.note-modal__actions .btn--primary {
+  flex: 1.35 1 0;
+}
+
+.note-modal__actions .btn--ghost,
+.note-modal__actions .btn--danger {
   flex: 1 1 0;
 }
 
@@ -3146,6 +3497,20 @@ img {
   .modal__panel.promo-modal {
     max-width: none;
     padding: 24px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal__panel.note-modal {
+    max-width: none;
+    padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .note-modal__actions {
+    flex-direction: column;
+  }
+
+  .note-modal__actions .btn {
+    width: 100%;
+    flex: none;
   }
 
   .picker__head {

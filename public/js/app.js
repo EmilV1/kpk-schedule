@@ -1,12 +1,15 @@
-import { $, $$, escapeHtml as e, storage, debounce } from './util.js';
+import { $, $$, escapeHtml as e, storage, debounce, normalize } from './util.js';
 import { api } from './api.js';
 import {
   addDays,
   collegeNow,
   computeLive,
   formatCountdown,
+  formatDateFull,
+  lessonStart,
   liveSignature,
   startOfWeek,
+  weekdayShort,
 } from './time.js';
 import {
   buildingsView,
@@ -15,7 +18,9 @@ import {
   filterTeachers,
   footerHTML,
   groupListHTML,
+  lessonNoteKey,
   mapView,
+  noteModalHTML,
   pickerModalHTML,
   scheduleView,
   skeletonView,
@@ -30,8 +35,14 @@ import {
 
 const CURRENT_WEEK_KEY = 'kpk:group';
 const FAVORITES_KEY = 'kpk:favorites';
+const NOTES_KEY = 'kpk:lesson-notes';
 const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
 const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
+
+function loadNotes() {
+  const raw = storage.get(NOTES_KEY, {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
 
 const state = {
   ready: false,
@@ -67,6 +78,9 @@ const state = {
   pickerQuery: '',
   pickerSpecialty: 'all',
   favorites: Array.isArray(storage.get(FAVORITES_KEY, [])) ? storage.get(FAVORITES_KEY, []) : [],
+  notes: loadNotes(),
+  activeNoteLesson: null,
+  noteSaving: false,
   mobileDay: null,
   syncing: false,
   stale: false,
@@ -537,7 +551,7 @@ function openModal(html) {
   root.innerHTML = html;
   document.body.style.overflow = 'hidden';
   requestAnimationFrame(() => {
-    const target = $('.picker .search__input') || $('.modal__close');
+    const target = $('.picker .search__input') || $('#note-text') || $('.modal__close');
     if (target) target.focus({ preventScroll: true });
   });
 }
@@ -551,10 +565,160 @@ function closeModal() {
   const hadModal = Boolean(activeModal);
   if (root) root.innerHTML = '';
   document.body.style.overflow = '';
+  state.activeNoteLesson = null;
+  state.noteSaving = false;
   if (hadModal && lastFocused && document.contains(lastFocused)) {
     lastFocused.focus({ preventScroll: true });
   }
   lastFocused = null;
+}
+
+function lessonSubgroupId(lesson) {
+  return (lesson.unionGroups || []).find((u) => u.subgroup)?.subgroup?.id || null;
+}
+
+function lessonSubjectNorm(lesson) {
+  return normalize((lesson && lesson.subject && lesson.subject.name) || '');
+}
+
+function findNextLessonInList(lessons, sourceLesson) {
+  const targetSubject = lessonSubjectNorm(sourceLesson);
+  if (!targetSubject) return null;
+  const sourceDate = String(sourceLesson.date || '');
+  const sourceSubId = lessonSubgroupId(sourceLesson);
+
+  const candidates = (lessons || [])
+    .filter((item) => {
+      if (lessonSubjectNorm(item) !== targetSubject) return false;
+      return String(item.date || '') > sourceDate;
+    })
+    .sort((a, b) => {
+      const cmpDate = String(a.date || '').localeCompare(String(b.date || ''));
+      if (cmpDate !== 0) return cmpDate;
+      return lessonStart(a) - lessonStart(b);
+    });
+
+  if (!candidates.length) return null;
+  if (sourceSubId != null) {
+    const sameSub = candidates.find((item) => {
+      const subId = lessonSubgroupId(item);
+      return subId === sourceSubId || subId == null;
+    });
+    if (sameSub) return sameSub;
+  }
+  return candidates[0];
+}
+
+async function findNextSubjectLesson(sourceLesson) {
+  const inCurrentWeek = findNextLessonInList(state.schedule?.lessons || [], sourceLesson);
+  if (inCurrentWeek) return inCurrentWeek;
+  if (!state.group || !state.weekStart) return null;
+
+  for (let offset = 1; offset <= 3; offset++) {
+    const nextWeekStart = addDays(state.weekStart, offset * 7);
+    try {
+      const data = await api.schedule(state.group.id, nextWeekStart, addDays(nextWeekStart, 6));
+      const match = findNextLessonInList(data?.lessons || [], sourceLesson);
+      if (match) return match;
+    } catch {
+      /* пробуем следующую неделю */
+    }
+  }
+  return null;
+}
+
+function openNoteModal(lessonId) {
+  if (!state.group || !state.schedule) return;
+  const lesson = (state.schedule.lessons || []).find((item) => String(item.id) === String(lessonId));
+  if (!lesson) return;
+  const key = lessonNoteKey(state.group.id, lesson);
+  const note = state.notes[key] || null;
+  const nextInWeek = findNextLessonInList(state.schedule.lessons || [], lesson);
+  const nextDateLabel = nextInWeek
+    ? `${weekdayShort(nextInWeek.date, true)}, ${formatDateFull(nextInWeek.date)}`
+    : '';
+  state.activeNoteLesson = lesson;
+  state.noteSaving = false;
+  openModal(noteModalHTML({ lesson, note, nextDateLabel }));
+}
+
+async function saveLessonNote(targetMode) {
+  if (state.noteSaving || !state.group || !state.activeNoteLesson) return;
+  const textarea = $('#note-text');
+  const text = (textarea?.value || '').trim();
+  const important = Boolean($('#note-important')?.checked);
+
+  if (!text) {
+    showToast('Введите текст заметки', 'error');
+    textarea?.focus();
+    return;
+  }
+
+  const lesson = state.activeNoteLesson;
+  const currentKey = lessonNoteKey(state.group.id, lesson);
+  const isEdit = Boolean(state.notes[currentKey]?.text);
+
+  if (targetMode === 'current') {
+    state.notes[currentKey] = { text, important, updatedAt: Date.now() };
+    storage.set(NOTES_KEY, state.notes);
+    closeModal();
+    render();
+    showToast(isEdit ? 'Заметка сохранена' : 'Заметка добавлена на текущий урок');
+    return;
+  }
+
+  state.noteSaving = true;
+  const nextBtn = $('[data-note-save="next"]');
+  const currentBtn = $('[data-note-save="current"]');
+  const originalLabel = nextBtn?.textContent || 'На следующий урок';
+  if (nextBtn) {
+    nextBtn.disabled = true;
+    nextBtn.textContent = 'Ищем урок…';
+  }
+  if (currentBtn) currentBtn.disabled = true;
+
+  try {
+    const nextLesson = await findNextSubjectLesson(lesson);
+    if (!nextLesson) {
+      showToast('Следующий урок не найден — добавьте на текущий', 'error');
+      return;
+    }
+    const nextKey = lessonNoteKey(state.group.id, nextLesson);
+    const existing = state.notes[nextKey];
+    state.notes[nextKey] = existing?.text
+      ? {
+          text: `${existing.text}\n${text}`,
+          important: Boolean(existing.important || important),
+          updatedAt: Date.now(),
+        }
+      : { text, important, updatedAt: Date.now() };
+    storage.set(NOTES_KEY, state.notes);
+    const dateLabel = `${weekdayShort(nextLesson.date, true)}, ${formatDateFull(nextLesson.date)}`;
+    closeModal();
+    render();
+    showToast(`Добавлено на следующий урок (${dateLabel})`);
+  } finally {
+    state.noteSaving = false;
+    if (nextBtn && document.contains(nextBtn)) {
+      nextBtn.disabled = false;
+      nextBtn.textContent = originalLabel;
+    }
+    if (currentBtn && document.contains(currentBtn)) {
+      currentBtn.disabled = false;
+    }
+  }
+}
+
+function deleteLessonNote() {
+  if (!state.group || !state.activeNoteLesson) return;
+  const key = lessonNoteKey(state.group.id, state.activeNoteLesson);
+  if (state.notes[key]) {
+    delete state.notes[key];
+    storage.set(NOTES_KEY, state.notes);
+  }
+  closeModal();
+  render();
+  showToast('Заметка удалена');
 }
 
 function openWinterBallModal() {
@@ -1011,6 +1175,24 @@ function onDocumentClick(event) {
     return;
   }
 
+  const openNoteButton = target.closest('[data-open-note]');
+  if (openNoteButton) {
+    openNoteModal(openNoteButton.dataset.openNote);
+    return;
+  }
+
+  const saveNoteButton = target.closest('[data-note-save]');
+  if (saveNoteButton) {
+    saveLessonNote(saveNoteButton.dataset.noteSave);
+    return;
+  }
+
+  const deleteNoteButton = target.closest('[data-note-delete]');
+  if (deleteNoteButton) {
+    deleteLessonNote();
+    return;
+  }
+
   const teacherScheduleButton = target.closest('[data-teacher-schedule]');
   if (teacherScheduleButton) {
     const id = teacherScheduleButton.dataset.teacherSchedule;
@@ -1195,7 +1377,7 @@ function onDocumentKeydown(event) {
 
   if ($('.modal') && event.key === 'Tab') {
     const focusable = $$(
-      '.modal button:not([disabled]), .modal a[href], .modal input, .modal select, .modal [tabindex="0"]'
+      '.modal button:not([disabled]), .modal a[href], .modal input, .modal select, .modal textarea, .modal [tabindex="0"]'
     ).filter((element) => element.offsetParent !== null);
     if (!focusable.length) return;
     const first = focusable[0];
