@@ -23,6 +23,8 @@ import {
   noteModalHTML,
   pickerModalHTML,
   scheduleView,
+  sessionGradeModalHTML,
+  sessionView,
   skeletonView,
   specialtyChips,
   teacherGridHTML,
@@ -37,12 +39,13 @@ import {
 const CURRENT_WEEK_KEY = 'kpk:group';
 const FAVORITES_KEY = 'kpk:favorites';
 const NOTES_KEY = 'kpk:lesson-notes';
-const UPDATE_SEEN_KEY = 'kpk:update-notes-seen';
+const SESSION_GRADES_KEY = 'kpk:session-grades';
+const UPDATE_SEEN_KEY = 'kpk:update-v2-seen';
 const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
 const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 
-function loadNotes() {
-  const raw = storage.get(NOTES_KEY, {});
+function loadObjectStorage(key) {
+  const raw = storage.get(key, {});
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 }
 
@@ -80,7 +83,14 @@ const state = {
   pickerQuery: '',
   pickerSpecialty: 'all',
   favorites: Array.isArray(storage.get(FAVORITES_KEY, [])) ? storage.get(FAVORITES_KEY, []) : [],
-  notes: loadNotes(),
+  notes: loadObjectStorage(NOTES_KEY),
+  sessionGrades: loadObjectStorage(SESSION_GRADES_KEY),
+  session: {
+    data: {},
+    loading: false,
+    error: null,
+    activeItem: null,
+  },
   activeNoteLesson: null,
   noteSaving: false,
   mobileDay: null,
@@ -149,6 +159,7 @@ function parseRoute() {
     return { name: 'teacher', teacherId: segments[1], week: isDateKey(segments[2]) ? segments[2] : null };
   }
   if (segments[0] === 'teachers') return { name: 'teachers' };
+  if (segments[0] === 'session') return { name: 'session' };
   if (segments[0] === 'map') {
     if (!segments[1]) return { name: 'buildings' };
     const floor = Number(segments[1]);
@@ -190,6 +201,7 @@ function updateHeader() {
     teachers: 'teachers',
     map: 'map',
     buildings: 'map',
+    session: 'session',
   };
   const active = navMap[state.route.name] || '';
   for (const link of $$('[data-nav]')) {
@@ -200,7 +212,7 @@ function updateHeader() {
 
   const pill = $('#group-pill');
   if (pill) {
-    if (state.route.name === 'schedule' && state.group) {
+    if ((state.route.name === 'schedule' || state.route.name === 'session') && state.group) {
       pill.hidden = false;
       const label = $('#group-pill-label');
       if (label) label.textContent = state.group.name;
@@ -227,6 +239,8 @@ function updateTitle() {
     document.title = 'Карта кабинетов — КПК';
   } else if (state.route.name === 'buildings') {
     document.title = 'Карта кабинетов — выбор здания · КПК';
+  } else if (state.route.name === 'session') {
+    document.title = state.group ? `${state.group.name} — сессия · КПК` : 'Сессия — КПК';
   } else if (state.route.name === 'teacher' && state.teacher) {
     document.title = `${state.teacher.fio} — расписание · КПК`;
   } else {
@@ -270,6 +284,8 @@ function render() {
     view = mapView(state);
   } else if (state.route.name === 'buildings') {
     view = buildingsView(state);
+  } else if (state.route.name === 'session') {
+    view = sessionView(state);
   } else if (state.route.name === 'teacher') {
     view = teacherScheduleView(state);
   } else if (state.route.name === 'schedule' && state.group) {
@@ -418,6 +434,166 @@ async function loadRooms(floor, { fresh = false, silent = false, date = state.ma
 }
 
 /* ------------------------------------------------------------------ */
+/* Сессия                                                              */
+/* ------------------------------------------------------------------ */
+
+function sessionDateWindows() {
+  const today = collegeNow().date;
+  const [y, m] = today.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  const lastDay = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+  const start1 = `${y}-${pad(m)}-01`;
+  const end1 = `${y}-${pad(m)}-${pad(lastDay(y, m))}`;
+
+  const nextMonth = m === 12 ? 1 : m + 1;
+  const nextYear = m === 12 ? y + 1 : y;
+  const start2 = `${nextYear}-${pad(nextMonth)}-01`;
+  const end2 = `${nextYear}-${pad(nextMonth)}-${pad(lastDay(nextYear, nextMonth))}`;
+
+  return [
+    [start1, end1],
+    [start2, end2],
+  ];
+}
+
+function classifySessionType(lesson) {
+  const raw = normalize(lesson?.typeLesson?.name || '');
+  if (!raw) return null;
+  if (raw.includes('экзамен')) return { kind: 'exam', kindLabel: 'Экзамен' };
+  if (raw.includes('диф')) return { kind: 'diff', kindLabel: 'Диф. зачёт' };
+  if (raw.includes('зачет')) return { kind: 'credit', kindLabel: 'Зачёт' };
+  return null;
+}
+
+function extractSessionItems(groupId, lessons) {
+  const byKey = new Map();
+  for (const lesson of lessons || []) {
+    const info = classifySessionType(lesson);
+    if (!info) continue;
+    const subject = (lesson.subject && lesson.subject.name) || 'Предмет';
+    const id = `${groupId}|${info.kind}|${normalize(subject)}`;
+    let item = byKey.get(id);
+    if (!item) {
+      item = {
+        id,
+        groupId,
+        subject,
+        kind: info.kind,
+        kindLabel: info.kindLabel,
+        date: lesson.date || '',
+        startTime: lesson.startTime || '',
+        endTime: lesson.endTime || '',
+        cabinets: [],
+        teachers: [],
+      };
+      byKey.set(id, item);
+    } else if (lesson.date && (!item.date || lesson.date < item.date)) {
+      item.date = lesson.date;
+      item.startTime = lesson.startTime || item.startTime;
+      item.endTime = lesson.endTime || item.endTime;
+    } else if (lesson.date === item.date) {
+      if (lesson.startTime && (!item.startTime || lesson.startTime < item.startTime)) {
+        item.startTime = lesson.startTime;
+      }
+      if (lesson.endTime && (!item.endTime || lesson.endTime > item.endTime)) {
+        item.endTime = lesson.endTime;
+      }
+    }
+
+    const cab = lesson.cabinet && lesson.cabinet.name;
+    if (cab && !item.cabinets.includes(cab)) item.cabinets.push(cab);
+    for (const t of lesson.teachers || []) {
+      if (t?.fio && !item.teachers.includes(t.fio)) item.teachers.push(t.fio);
+    }
+  }
+
+  return [...byKey.values()].sort((a, b) => {
+    const cmpDate = String(a.date || '').localeCompare(String(b.date || ''));
+    if (cmpDate !== 0) return cmpDate;
+    return String(a.startTime || '').localeCompare(String(b.startTime || ''));
+  });
+}
+
+async function loadSession(group, { fresh = false, token = routeToken } = {}) {
+  if (!group) return;
+  const cached = state.session.data[group.id];
+  if (!fresh && cached) {
+    state.session.loading = false;
+    state.session.error = null;
+    render();
+    return;
+  }
+
+  state.session.loading = true;
+  state.session.error = null;
+  render();
+
+  try {
+    const windows = sessionDateWindows();
+    const settled = await Promise.allSettled(
+      windows.map(([start, end]) => api.schedule(group.id, start, end, { fresh }))
+    );
+    if (token !== routeToken || state.route.name !== 'session' || state.group?.id !== group.id) {
+      return;
+    }
+
+    const fulfilled = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+    if (!fulfilled.length) {
+      const firstErr = settled.find((r) => r.status === 'rejected')?.reason;
+      throw firstErr || new Error('Не удалось загрузить данные сессии');
+    }
+
+    const allLessons = fulfilled.flatMap((res) => res?.lessons || []);
+    const items = extractSessionItems(group.id, allLessons);
+    const partialFailure = fulfilled.length < windows.length;
+    if (!partialFailure || items.length) {
+      state.session.data[group.id] = {
+        items,
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+    state.session.loading = false;
+    state.session.error = null;
+    render();
+  } catch (err) {
+    if (token !== routeToken) return;
+    state.session.loading = false;
+    state.session.error = err.message || 'Не удалось загрузить данные сессии';
+    render();
+  }
+}
+
+function openSessionGradeModal(itemId) {
+  if (!state.group) return;
+  const items = state.session.data[state.group.id]?.items || [];
+  const item = items.find((it) => it.id === itemId);
+  if (!item) return;
+  state.session.activeItem = item;
+  const currentGrade = state.sessionGrades[item.id] || null;
+  openModal(sessionGradeModalHTML({ item, currentGrade }));
+}
+
+function setSessionGrade(grade) {
+  const item = state.session.activeItem;
+  if (!item) return;
+  state.sessionGrades[item.id] = grade;
+  storage.set(SESSION_GRADES_KEY, state.sessionGrades);
+  closeModal();
+  render();
+}
+
+function clearSessionGrade() {
+  const item = state.session.activeItem;
+  if (!item) return;
+  delete state.sessionGrades[item.id];
+  storage.set(SESSION_GRADES_KEY, state.sessionGrades);
+  closeModal();
+  render();
+  showToast('Оценка сброшена');
+}
+
+/* ------------------------------------------------------------------ */
 /* Применение маршрута                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -500,6 +676,20 @@ async function applyRoute() {
     return;
   }
 
+  if (route.name === 'session') {
+    state.route = { name: 'session' };
+    if (!state.group) {
+      const savedName = storage.get(CURRENT_WEEK_KEY, null);
+      state.group = state.groups.find((group) => group.name === savedName) || null;
+    }
+    render();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (state.group) {
+      await loadSession(state.group, { token });
+    }
+    return;
+  }
+
   if (route.name === 'map') {
     state.route = { name: 'map' };
     if ([1, 2, 3, 4].includes(route.floor)) state.map.floor = route.floor;
@@ -571,6 +761,7 @@ function closeModal() {
   document.body.style.overflow = '';
   state.activeNoteLesson = null;
   state.noteSaving = false;
+  state.session.activeItem = null;
   if (hadModal && lastFocused && document.contains(lastFocused)) {
     lastFocused.focus({ preventScroll: true });
   }
@@ -735,8 +926,18 @@ function openWinterBallModal() {
 function maybeOpenUpdateModal() {
   if ($('.modal')) return false;
   if (storage.get(UPDATE_SEEN_KEY, false)) return false;
-  openModal(updateModalHTML());
+  openModal(updateModalHTML(0));
   return true;
+}
+
+function goUpdateModalStep(step) {
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML = updateModalHTML(step);
+  requestAnimationFrame(() => {
+    const btn = root.querySelector('.update-modal__actions .btn--primary');
+    if (btn) btn.focus({ preventScroll: true });
+  });
 }
 
 /**
@@ -808,6 +1009,12 @@ function selectGroup(name) {
   if (!group) return;
   storage.set(CURRENT_WEEK_KEY, group.name);
   closeModal();
+  if (state.route.name === 'session') {
+    state.group = group;
+    render();
+    loadSession(group, { token: routeToken });
+    return;
+  }
   const hash = groupHash(group, currentMonday());
   if (location.hash === hash) applyRoute();
   else location.hash = hash;
@@ -880,6 +1087,8 @@ async function refreshData() {
       }
     } else if (state.route.name === 'map') {
       await loadRooms(state.map.floor, { fresh: true });
+    } else if (state.route.name === 'session' && state.group) {
+      await loadSession(state.group, { fresh: true });
     }
     state.stale = false;
     showToast(
@@ -1183,6 +1392,12 @@ function onDocumentClick(event) {
     return;
   }
 
+  const updateStepButton = target.closest('[data-update-step]');
+  if (updateStepButton) {
+    goUpdateModalStep(Number(updateStepButton.dataset.updateStep));
+    return;
+  }
+
   const winterBallVisit = target.closest('[data-winter-ball-visit]');
   if (winterBallVisit) {
     closeModal();
@@ -1204,6 +1419,24 @@ function onDocumentClick(event) {
   const deleteNoteButton = target.closest('[data-note-delete]');
   if (deleteNoteButton) {
     deleteLessonNote();
+    return;
+  }
+
+  const sessionItemButton = target.closest('[data-session-item]');
+  if (sessionItemButton) {
+    openSessionGradeModal(sessionItemButton.dataset.sessionItem);
+    return;
+  }
+
+  const sessionGradeButton = target.closest('[data-session-grade]');
+  if (sessionGradeButton) {
+    setSessionGrade(sessionGradeButton.dataset.sessionGrade);
+    return;
+  }
+
+  const sessionClearButton = target.closest('[data-session-clear]');
+  if (sessionClearButton) {
+    clearSessionGrade();
     return;
   }
 

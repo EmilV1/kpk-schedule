@@ -1716,33 +1716,63 @@ export function mapView(state) {
 
 export const WINTER_BALL_URL = 'https://winter-ball.kpk-college.workers.dev/';
 
+const UPDATE_SLIDES = [
+  {
+    icon: 'sparkle',
+    title: 'Личные заметки и ДЗ к урокам',
+    text: 'Теперь к любому уроку можно записать домашнее задание или заметку, отметить важное красной рамкой и сразу добавить на следующий урок. Все записи хранятся только у вас на устройстве.',
+    gif: '/images/notes-demo.gif',
+    alt: 'Демонстрация добавления заметки к уроку',
+  },
+  {
+    icon: 'graduation',
+    title: 'Новый раздел «Сессия»',
+    text: 'В шапке рядом с «Картой» появился раздел «Сессия»: все экзамены, зачёты и диф. зачёты вашей группы в одном месте. Отмечайте оценки и автоматы — карточки меняют цвет и сохраняют прогресс.',
+    gif: '/images/session-demo.gif',
+    alt: 'Демонстрация раздела Сессия и выбора оценок',
+  },
+];
+
 /**
- * Одноразовое модальное окно с анонсом обновления сайта и гифкой-демонстрацией.
+ * Одноразовое модальное окно с анонсом обновлений сайта (по шагам 1/2, 2/2).
  */
-export function updateModalHTML() {
+export function updateModalHTML(step = 0) {
+  const total = UPDATE_SLIDES.length;
+  const index = Math.max(0, Math.min(total - 1, Number(step) || 0));
+  const slide = UPDATE_SLIDES[index];
+  const isLast = index === total - 1;
+
   return `
     <div class="modal" data-modal="site-update">
       <div class="modal__backdrop" data-close-modal></div>
       <div class="modal__panel update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
         <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
         <div class="promo-modal__head">
-          <div class="promo-modal__badge" aria-hidden="true">${icon('sparkle')}</div>
+          <div class="promo-modal__badge" aria-hidden="true">${icon(slide.icon)}</div>
           <span class="promo-modal__eyebrow">Обновление сайта</span>
+          <span class="update-modal__counter" aria-label="Шаг ${index + 1} из ${total}">${index + 1}/${total}</span>
         </div>
-        <h2 class="promo-modal__title" id="update-modal-title">Личные заметки и ДЗ к урокам</h2>
-        <p class="promo-modal__text">
-          Теперь к любому уроку можно записать домашнее задание или заметку, отметить важное красной рамкой и сразу добавить на следующий урок. Все записи хранятся только у вас на устройстве.
-        </p>
+        <h2 class="promo-modal__title" id="update-modal-title">${e(slide.title)}</h2>
+        <p class="promo-modal__text">${e(slide.text)}</p>
         <div class="update-modal__media">
           <img
-            src="/images/notes-demo.gif"
-            alt="Демонстрация добавления заметки к уроку"
+            src="${e(slide.gif)}"
+            alt="${e(slide.alt)}"
             width="600"
             height="360"
           />
         </div>
-        <div class="update-modal__actions">
-          <button class="btn btn--primary" type="button" data-close-modal>Хорошо</button>
+        <div class="update-modal__actions ${index > 0 ? 'update-modal__actions--split' : ''}">
+          ${
+            index > 0
+              ? `<button class="btn btn--ghost" type="button" data-update-step="${index - 1}">Назад</button>`
+              : ''
+          }
+          ${
+            isLast
+              ? `<button class="btn btn--primary" type="button" data-close-modal>Хорошо</button>`
+              : `<button class="btn btn--primary" type="button" data-update-step="${index + 1}">Далее</button>`
+          }
         </div>
       </div>
     </div>
@@ -1778,6 +1808,217 @@ export function winterBallModalHTML() {
         </div>
       </div>
     </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Сессия                                                              */
+/* ------------------------------------------------------------------ */
+
+const SESSION_GRADE_META = {
+  auto: { label: 'Автомат', tone: 'green', passed: true },
+  5: { label: '5', tone: 'green', passed: true },
+  pass: { label: 'Сдал', tone: 'green', passed: true },
+  4: { label: '4', tone: 'blue', passed: true },
+  3: { label: '3', tone: 'amber', passed: true },
+  2: { label: '2', tone: 'red', passed: false },
+  fail: { label: 'Не сдал', tone: 'red', passed: false },
+};
+
+export function sessionGradeModalHTML({ item, currentGrade = null } = {}) {
+  if (!item) return '';
+  const isCredit = item.kind === 'credit';
+  const options = isCredit
+    ? [
+        { value: 'pass', label: 'Сдал', tone: 'green' },
+        { value: 'fail', label: 'Не сдал', tone: 'red' },
+        { value: 'auto', label: 'Автомат', tone: 'green' },
+      ]
+    : [
+        { value: '2', label: '2', tone: 'red' },
+        { value: '3', label: '3', tone: 'amber' },
+        { value: '4', label: '4', tone: 'blue' },
+        { value: '5', label: '5', tone: 'green' },
+        { value: 'auto', label: 'Автомат', tone: 'green' },
+      ];
+
+  const dateText = item.date
+    ? `${weekdayShort(item.date, true)}, ${formatDateFull(item.date)}`
+    : '';
+  const timeText =
+    item.startTime && item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime || '';
+  const meta = [item.kindLabel, dateText, timeText].filter(Boolean).join(' · ');
+
+  return `
+    <div class="modal" data-modal="session-grade">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel grade-modal" role="dialog" aria-modal="true" aria-labelledby="grade-modal-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="grade-modal__head">
+          <span class="session-kind session-kind--${e(item.kind)}">${e(item.kindLabel)}</span>
+          <h2 class="grade-modal__title" id="grade-modal-title">${e(item.subject)}</h2>
+          ${meta ? `<p class="grade-modal__meta">${e(meta)}</p>` : ''}
+        </div>
+
+        <p class="grade-modal__prompt">Выберите результат:</p>
+        <div class="grade-picker ${isCredit ? 'grade-picker--credit' : 'grade-picker--exam'}">
+          ${options
+            .map(
+              (opt) => `
+                <button
+                  class="grade-opt grade-opt--${opt.tone} ${currentGrade === opt.value ? 'is-selected' : ''}"
+                  type="button"
+                  data-session-grade="${opt.value}"
+                >${e(opt.label)}</button>
+              `
+            )
+            .join('')}
+        </div>
+
+        ${
+          currentGrade
+            ? `<div class="grade-modal__foot">
+                 <button class="btn btn--ghost btn--sm" type="button" data-session-clear>Сбросить оценку</button>
+               </div>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
+export function sessionView(state) {
+  const group = state.group;
+  if (!group) {
+    return `
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">${e(state.meta.institution.shortName)} · Аттестация</div>
+          <h1 class="page-head__title">Сессия</h1>
+          <p class="page-head__sub">Выберите группу, чтобы увидеть список экзаменов и зачётов</p>
+        </div>
+      </div>
+      <div class="session-empty">
+        ${icon('graduation')}
+        <h2>Группа ещё не выбрана</h2>
+        <p>Выберите вашу группу — мы подгрузим экзамены, зачёты и диф. зачёты из расписания.</p>
+        <button class="btn btn--primary" type="button" data-open-picker>Выбрать группу</button>
+      </div>
+    `;
+  }
+
+  const entry = state.session.data[group.id];
+  const loading = state.session.loading && !entry;
+  const error = state.session.error && !entry;
+  const items = entry?.items || [];
+  const grades = state.sessionGrades || {};
+
+  const passedCount = items.filter((item) => SESSION_GRADE_META[grades[item.id]]?.passed).length;
+  const examsCount = items.filter((item) => item.kind === 'exam').length;
+  const diffCount = items.filter((item) => item.kind === 'diff').length;
+  const creditCount = items.filter((item) => item.kind === 'credit').length;
+
+  const summaryParts = [];
+  if (examsCount) summaryParts.push(`${examsCount} ${pluralRu(examsCount, ['экзамен', 'экзамена', 'экзаменов'])}`);
+  if (diffCount) summaryParts.push(`${diffCount} ${pluralRu(diffCount, ['диф. зачёт', 'диф. зачёта', 'диф. зачётов'])}`);
+  if (creditCount) summaryParts.push(`${creditCount} ${pluralRu(creditCount, ['зачёт', 'зачёта', 'зачётов'])}`);
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">${e(state.meta.institution.shortName)} · ${e(group.specialtyName)}</div>
+        <h1 class="page-head__title">
+          Сессия
+          <button class="group-chip" type="button" data-open-picker aria-label="Сменить группу">
+            ${icon('users')} ${e(group.name)} ${icon('chevron-down', 'icon--sm')}
+          </button>
+        </h1>
+        <p class="page-head__sub">
+          ${e(groupMeta(group))}
+          ${
+            items.length
+              ? `<span class="dot" aria-hidden="true"></span><span>Сдано ${passedCount} из ${items.length}</span>`
+              : ''
+          }
+        </p>
+      </div>
+    </div>
+
+    ${
+      error
+        ? errorView(state.session.error, { retry: true })
+        : loading
+          ? `<div class="session-list">
+               ${Array.from({ length: 4 }, () => '<div class="skeleton skel-session"></div>').join('')}
+             </div>`
+          : !items.length
+            ? `<div class="session-empty">
+                 ${icon('graduation')}
+                 <h2>Пока нет данных по сессии</h2>
+                 <p>В расписании группы ${e(group.name)} на ближайшие два месяца пока не отмечены экзамены и зачёты.</p>
+               </div>`
+            : `
+              <div class="session-summary">
+                <div class="session-summary__stats">
+                  <strong>Прогресс: ${passedCount} из ${items.length}</strong>
+                  ${summaryParts.length ? `<span>${e(summaryParts.join(' · '))}</span>` : ''}
+                </div>
+                <div class="session-summary__bar" aria-hidden="true">
+                  <span style="width:${Math.round((passedCount / items.length) * 100)}%"></span>
+                </div>
+              </div>
+
+              <div class="session-list">
+                ${items
+                  .map((item) => {
+                    const gradeKey = grades[item.id] || null;
+                    const gradeMeta = gradeKey ? SESSION_GRADE_META[gradeKey] : null;
+                    const dateText = item.date
+                      ? `${weekdayShort(item.date, true)}, ${formatDateFull(item.date)}`
+                      : '';
+                    const timeText =
+                      item.startTime && item.endTime
+                        ? `${item.startTime}–${item.endTime}`
+                        : item.startTime || '';
+                    const teachersText = item.teachers.map((t) => shortPerson(t)).join(', ');
+                    const cabText = item.cabinets.join(', ');
+                    const metaItems = [dateText, timeText, cabText, teachersText].filter(Boolean);
+
+                    return `
+                      <button
+                        class="session-card ${gradeMeta ? `is-graded grade--${gradeMeta.tone}` : ''}"
+                        type="button"
+                        data-session-item="${e(item.id)}"
+                      >
+                        <div class="session-card__main">
+                          <div class="session-card__top">
+                            <span class="session-kind session-kind--${e(item.kind)}">${e(item.kindLabel)}</span>
+                          </div>
+                          <h3 class="session-card__subject">${e(item.subject)}</h3>
+                          ${
+                            metaItems.length
+                              ? `<div class="session-card__meta">
+                                   ${metaItems
+                                     .map((part) => `<span>${e(part)}</span>`)
+                                     .join('<span class="dot" aria-hidden="true"></span>')}
+                                 </div>`
+                              : ''
+                          }
+                        </div>
+                        <div class="session-card__side">
+                          ${
+                            gradeMeta
+                              ? `<span class="session-grade session-grade--${gradeMeta.tone}">${e(gradeMeta.label)}</span>`
+                              : `<span class="session-grade session-grade--empty">Оценка</span>`
+                          }
+                        </div>
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            `
+    }
   `;
 }
 
