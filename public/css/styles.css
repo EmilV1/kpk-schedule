@@ -2685,6 +2685,785 @@ img {
   justify-content: center;
 }
 
+/* ----------------------------- Посещаемость ------------------------------- */
+
+/* Цветовые зоны счётчика: 1–10 зелёный, 11–14 жёлтый, 15–20 красный, 21+ бордовый */
+.att-tone--neutral {
+  --att-color: var(--muted);
+  --att-bg: var(--surface);
+  --att-soft: var(--surface-2);
+  --att-ring: transparent;
+}
+
+.att-tone--green {
+  --att-color: var(--success);
+  --att-bg: var(--success-soft);
+  --att-soft: color-mix(in srgb, var(--success) 14%, transparent);
+  --att-ring: color-mix(in srgb, var(--success) 18%, transparent);
+}
+
+.att-tone--yellow {
+  --att-color: #d97706;
+  --att-bg: var(--warn-soft);
+  --att-soft: rgba(245, 158, 11, 0.16);
+  --att-ring: rgba(245, 158, 11, 0.2);
+}
+
+[data-theme='dark'] .att-tone--yellow {
+  --att-color: #fbbf24;
+}
+
+.att-tone--red {
+  --att-color: var(--danger);
+  --att-bg: var(--danger-soft);
+  --att-soft: color-mix(in srgb, var(--danger) 16%, transparent);
+  --att-ring: color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+.att-tone--maroon {
+  --att-color: #9f1239;
+  --att-bg: #fff1f2;
+  --att-soft: rgba(159, 18, 57, 0.16);
+  --att-ring: rgba(159, 18, 57, 0.28);
+}
+
+[data-theme='dark'] .att-tone--maroon {
+  --att-color: #fb7185;
+  --att-bg: #2a0d16;
+  --att-soft: rgba(159, 18, 57, 0.34);
+  --att-ring: rgba(190, 18, 60, 0.34);
+}
+
+/* Быстрая кнопка в разделе расписания */
+.page-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.att-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 13px;
+  border: 1.5px solid color-mix(in srgb, var(--att-color) 55%, var(--line));
+  background: var(--att-bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--att-ring);
+  transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.att-quick-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--att-color);
+}
+
+.att-quick-btn .icon {
+  color: var(--att-color);
+}
+
+.att-quick-btn__label {
+  color: var(--text-soft);
+}
+
+.att-quick-btn__val {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--att-color);
+}
+
+.att-quick-btn.att-tone--neutral {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.att-quick-btn.att-tone--neutral .att-quick-btn__val {
+  color: var(--text);
+}
+
+/* Мини-бейдж пропуска в заголовке дня расписания */
+.day-att-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-att-pill--unexcused {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.day-att-pill--excused {
+  background: rgba(59, 130, 246, 0.15);
+  color: #3b82f6;
+}
+
+[data-theme='dark'] .day-att-pill--excused {
+  color: #60a5fa;
+}
+
+/* Главная карточка счётчика в разделе «Пропуски» */
+.att-hero {
+  padding: 24px 26px;
+  margin-bottom: 20px;
+  border-radius: var(--r-xl);
+  border: 1.5px solid color-mix(in srgb, var(--att-color) 62%, var(--line));
+  background: linear-gradient(160deg, var(--surface) 0%, var(--att-bg) 100%);
+  box-shadow: 0 0 0 3px var(--att-ring), var(--shadow-sm);
+}
+
+.att-hero.att-tone--neutral {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.att-hero__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.att-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--att-soft);
+  color: var(--att-color);
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.att-hero__count {
+  margin-top: 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.att-hero__count strong {
+  font-size: clamp(36px, 5vw, 48px);
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--att-color);
+}
+
+.att-hero.att-tone--neutral .att-hero__count strong {
+  color: var(--text);
+}
+
+.att-hero__count span {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.att-hero__sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.att-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.att-hero__bar {
+  margin-top: 18px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  overflow: hidden;
+}
+
+.att-hero__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--att-color);
+  transition: width 0.25s ease;
+}
+
+.att-hero__meta {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.att-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.att-stat strong {
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.att-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.att-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.att-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.att-dot--green::before {
+  background: var(--success);
+}
+
+.att-dot--yellow::before {
+  background: #f59e0b;
+}
+
+.att-dot--red::before {
+  background: var(--danger);
+}
+
+.att-dot--maroon::before {
+  background: #9f1239;
+}
+
+/* Сетка календаря и списков */
+.att-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.att-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.att-card {
+  padding: 20px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.att-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.att-card__head h2 {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.att-card__hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.att-card__empty {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* Календарь месяца */
+.att-cal__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--faint);
+  text-transform: uppercase;
+}
+
+.att-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.att-cal__day {
+  min-height: 62px;
+  padding: 7px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, transform 0.12s ease, background 0.14s ease;
+}
+
+.att-cal__day:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.att-cal__day.is-weekend {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.att-cal__day.is-today {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.att-cal__day.is-unexcused {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  background: var(--danger-soft);
+}
+
+.att-cal__day.is-excused,
+.att-cal__day.is-sick {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.att-cal__num {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.att-cal__day.is-weekend .att-cal__num {
+  color: var(--muted);
+}
+
+.att-cal__tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.att-cal__tag--unexcused {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+
+.att-cal__tag--excused,
+.att-cal__tag--sick {
+  background: rgba(59, 130, 246, 0.18);
+  color: #3b82f6;
+}
+
+[data-theme='dark'] .att-cal__tag--excused,
+[data-theme='dark'] .att-cal__tag--sick {
+  color: #60a5fa;
+}
+
+/* Список больничных и записей */
+.att-periods,
+.att-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.att-period {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.06);
+}
+
+.att-period__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.att-period__dates {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.att-period__days {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.att-period__meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.att-period__del {
+  width: 34px;
+  height: 34px;
+  color: var(--muted);
+}
+
+.att-period__del:hover {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
+}
+
+.att-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.att-pill--unexcused {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.att-pill--excused {
+  background: rgba(59, 130, 246, 0.16);
+  color: #3b82f6;
+}
+
+[data-theme='dark'] .att-pill--excused {
+  color: #60a5fa;
+}
+
+.att-log__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.att-log__row:hover {
+  border-color: var(--accent);
+}
+
+.att-log__main {
+  min-width: 0;
+  flex: 1;
+}
+
+.att-log__date {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.att-log__meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.att-log__note {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.att-log__hours {
+  flex: none;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.att-log__hours.is-excused {
+  color: #3b82f6;
+}
+
+[data-theme='dark'] .att-log__hours.is-excused {
+  color: #60a5fa;
+}
+
+/* Модалки пропусков и больничного */
+.modal__panel.att-modal {
+  max-width: 470px;
+  padding: 26px;
+}
+
+.att-modal__head {
+  padding-right: 40px;
+}
+
+.att-modal__eyebrow {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.att-modal__title {
+  margin-top: 4px;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.att-modal__sub {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.att-modal__notice {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.1);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+.att-form {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.att-date-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.att-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.att-field__label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-soft);
+}
+
+.att-field__opt {
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.att-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.att-input:focus {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.att-input--num {
+  margin-top: 4px;
+}
+
+.att-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.att-chip {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.att-chip.is-selected,
+.att-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.att-reasons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.att-reasons--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.att-reason-btn,
+.sick-type-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.att-reason-btn strong,
+.sick-type-btn strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.att-reason-btn span,
+.sick-type-btn span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.att-reason-btn.is-selected,
+.sick-type-btn.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.att-reason-btn[data-att-reason='unexcused'].is-selected {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.att-modal__actions {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.att-modal__actions .btn {
+  flex: 1 1 0;
+}
+
+.att-modal__foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.att-modal__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.att-modal__link:hover {
+  text-decoration: underline;
+}
+
 .note-modal__head {
   padding-right: 40px;
 }
@@ -3915,9 +4694,39 @@ img {
   }
 
   .modal__panel.note-modal,
-  .modal__panel.grade-modal {
+  .modal__panel.grade-modal,
+  .modal__panel.att-modal {
     max-width: none;
     padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .att-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .att-hero {
+    padding: 18px;
+  }
+
+  .att-hero__actions {
+    width: 100%;
+  }
+
+  .att-hero__actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .att-cal__day {
+    min-height: 50px;
+    padding: 5px 4px;
+  }
+
+  .att-reasons {
+    grid-template-columns: 1fr;
+  }
+
+  .att-date-row {
+    grid-template-columns: 1fr;
   }
 
   .session-list {
@@ -4039,10 +4848,10 @@ img {
   }
 }
 
-/* Три пункта меню должны помещаться на телефоне */
+/* Пять пунктов меню должны помещаться на телефоне */
 @media (max-width: 700px) {
   .nav__link {
-    padding: 7px 9px;
+    padding: 7px 7px;
   }
 
   .nav__link span {

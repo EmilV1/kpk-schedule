@@ -839,16 +839,18 @@ function dayLessonsHTML(lessons, options) {
   return parts.join('');
 }
 
-function dayColumnHTML(dateKey, lessons, { mode, liveIds, mobileDay, rooms, weekStart, groupId = null, notes = null }) {
+function dayColumnHTML(dateKey, lessons, { mode, liveIds, mobileDay, rooms, weekStart, groupId = null, notes = null, attendance = null }) {
   const now = collegeNow();
   const isToday = dateKey === now.date;
   const isMobileActive = mobileDay === dateKey;
   const count = groupDayLessons(lessons, mode).length;
+  const attBadge = mode === 'group' && attendance ? dayAttendanceBadgeHTML(dateKey, attendance) : '';
   return `
     <section class="day-col ${isToday ? 'is-today' : ''} ${isMobileActive ? 'is-mobile-active' : ''}" data-day="${dateKey}">
       <header class="day-col__head">
         <span class="day-col__name">${e(weekdayShort(dateKey))}</span>
         <span class="day-col__date">${dayNumber(dateKey)}</span>
+        ${attBadge}
         <span class="day-col__count">${count}</span>
       </header>
       <div class="day-col__body">
@@ -956,7 +958,10 @@ export function scheduleView(state) {
           }
         </p>
       </div>
-      <div class="page-head__actions">${weekNavHTML(state)}</div>
+      <div class="page-head__actions">
+        ${attendanceQuickButtonHTML(state.attendance)}
+        ${weekNavHTML(state)}
+      </div>
     </div>
 
     ${
@@ -983,6 +988,7 @@ export function scheduleView(state) {
                            weekStart: state.weekStart,
                            groupId: group.id,
                            notes: state.notes,
+                           attendance: state.attendance,
                          })
                        )
                        .join('')}
@@ -1716,8 +1722,9 @@ export function mapView(state) {
 
 export const WINTER_BALL_URL = 'https://winter-ball.kpk-college.workers.dev/';
 
-const UPDATE_SLIDES = [
+export const UPDATE_SLIDES = [
   {
+    id: 'notes',
     icon: 'sparkle',
     title: 'Личные заметки и ДЗ к урокам',
     text: 'Теперь к любому уроку можно записать домашнее задание или заметку, отметить важное красной рамкой и сразу добавить на следующий урок. Все записи хранятся только у вас на устройстве.',
@@ -1725,21 +1732,31 @@ const UPDATE_SLIDES = [
     alt: 'Демонстрация добавления заметки к уроку',
   },
   {
+    id: 'session',
     icon: 'graduation',
     title: 'Новый раздел «Сессия»',
     text: 'В шапке рядом с «Картой» появился раздел «Сессия»: все экзамены, зачёты и диф. зачёты вашей группы в одном месте. Отмечайте оценки и автоматы — карточки меняют цвет и сохраняют прогресс.',
     gif: '/images/session-demo.gif',
     alt: 'Демонстрация раздела Сессия и выбора оценок',
   },
+  {
+    id: 'attendance',
+    icon: 'attendance',
+    title: 'Учёт пропусков и больничных',
+    text: 'Отмечайте пропущенные уроки (1 ч = 1 урок, лимит 15 ч/мес) прямо из расписания или в новом разделе «Пропуски». Счётчик меняет цвет от зелёного до бордового, а справки, заявления и больничные не идут в лимит.',
+    gif: '/images/attendance-demo.gif',
+    alt: 'Демонстрация раздела Пропуски и больничных',
+  },
 ];
 
 /**
- * Одноразовое модальное окно с анонсом обновлений сайта (по шагам 1/2, 2/2).
+ * Одноразовое модальное окно с анонсом только непросмотренных обновлений сайта.
  */
-export function updateModalHTML(step = 0) {
-  const total = UPDATE_SLIDES.length;
+export function updateModalHTML(slides = UPDATE_SLIDES, step = 0) {
+  const list = Array.isArray(slides) && slides.length ? slides : UPDATE_SLIDES;
+  const total = list.length;
   const index = Math.max(0, Math.min(total - 1, Number(step) || 0));
-  const slide = UPDATE_SLIDES[index];
+  const slide = list[index];
   const isLast = index === total - 1;
 
   return `
@@ -1750,7 +1767,11 @@ export function updateModalHTML(step = 0) {
         <div class="promo-modal__head">
           <div class="promo-modal__badge" aria-hidden="true">${icon(slide.icon)}</div>
           <span class="promo-modal__eyebrow">Обновление сайта</span>
-          <span class="update-modal__counter" aria-label="Шаг ${index + 1} из ${total}">${index + 1}/${total}</span>
+          ${
+            total > 1
+              ? `<span class="update-modal__counter" aria-label="Шаг ${index + 1} из ${total}">${index + 1}/${total}</span>`
+              : ''
+          }
         </div>
         <h2 class="promo-modal__title" id="update-modal-title">${e(slide.title)}</h2>
         <p class="promo-modal__text">${e(slide.text)}</p>
@@ -2019,6 +2040,484 @@ export function sessionView(state) {
               </div>
             `
     }
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Посещаемость и пропуски                                             */
+/* ------------------------------------------------------------------ */
+
+const ATTENDANCE_LIMIT = 15;
+const MONTH_NAMES_NOM = [
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь',
+];
+
+const REASON_LABELS = {
+  unexcused: 'Без причины',
+  medical: 'Со справкой',
+  statement: 'По заявлению',
+};
+
+function attendanceTone(unexcusedHours) {
+  const h = Number(unexcusedHours) || 0;
+  if (h <= 0) return { tone: 'neutral', label: 'Пропусков нет' };
+  if (h <= 10) return { tone: 'green', label: 'В пределах нормы' };
+  if (h <= 14) return { tone: 'yellow', label: 'Близко к лимиту' };
+  if (h <= 20) return { tone: 'red', label: 'Лимит 15 ч превышен' };
+  return { tone: 'maroon', label: 'Критически много' };
+}
+
+function findSickLeaveForDate(sickLeaves, dateKey) {
+  return (sickLeaves || []).find((item) => item.start <= dateKey && dateKey <= item.end) || null;
+}
+
+function monthDaysRange(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  const totalDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const days = [];
+  for (let d = 1; d <= totalDays; d++) {
+    days.push(`${y}-${pad(m)}-${pad(d)}`);
+  }
+  return { year: y, month: m, totalDays, days };
+}
+
+function computeMonthAttendance(attendance, monthKey) {
+  const entries = attendance?.entries || {};
+  const sickLeaves = attendance?.sickLeaves || [];
+  const { days } = monthDaysRange(monthKey);
+
+  let unexcusedHours = 0;
+  let excusedHours = 0;
+  let sickDays = 0;
+  const monthEntries = [];
+
+  for (const dateKey of days) {
+    const sick = findSickLeaveForDate(sickLeaves, dateKey);
+    if (sick) sickDays++;
+
+    const entry = entries[dateKey];
+    if (entry && entry.hours > 0) {
+      const effectiveExcused = Boolean(sick) || entry.reason !== 'unexcused';
+      if (effectiveExcused) {
+        excusedHours += Number(entry.hours) || 0;
+      } else {
+        unexcusedHours += Number(entry.hours) || 0;
+      }
+      monthEntries.push({
+        date: dateKey,
+        hours: Number(entry.hours) || 0,
+        reason: entry.reason || 'unexcused',
+        note: entry.note || '',
+        coveredBySick: sick,
+        effectiveExcused,
+      });
+    }
+  }
+
+  monthEntries.sort((a, b) => b.date.localeCompare(a.date));
+  const toneInfo = attendanceTone(unexcusedHours);
+  return {
+    unexcusedHours,
+    excusedHours,
+    sickDays,
+    entries: monthEntries,
+    ...toneInfo,
+  };
+}
+
+function attendanceQuickButtonHTML(attendance) {
+  const monthKey = collegeNow().date.slice(0, 7);
+  const stats = computeMonthAttendance(attendance, monthKey);
+  return `
+    <button
+      class="att-quick-btn att-tone--${stats.tone}"
+      type="button"
+      data-open-attendance
+      title="Отметить пропуск за день (лимит 15 ч/мес)"
+    >
+      ${icon('attendance', 'icon--sm')}
+      <span class="att-quick-btn__label">Пропуски</span>
+      <strong class="att-quick-btn__val">${stats.unexcusedHours}/${ATTENDANCE_LIMIT} ч</strong>
+    </button>
+  `;
+}
+
+function dayAttendanceBadgeHTML(dateKey, attendance) {
+  const sick = findSickLeaveForDate(attendance?.sickLeaves || [], dateKey);
+  const entry = attendance?.entries?.[dateKey];
+  if (!sick && !entry) return '';
+  if (sick) {
+    return `<button class="day-att-pill day-att-pill--excused" type="button" data-open-attendance="${e(dateKey)}" title="${sick.type === 'statement' ? 'По заявлению' : 'На больничном'}">${sick.type === 'statement' ? 'Заявл.' : 'Больн.'}</button>`;
+  }
+  const excused = entry.reason !== 'unexcused';
+  return `<button class="day-att-pill ${excused ? 'day-att-pill--excused' : 'day-att-pill--unexcused'}" type="button" data-open-attendance="${e(dateKey)}" title="${e(REASON_LABELS[entry.reason] || '')}: ${entry.hours} ч">${excused ? `${entry.hours} ч ✓` : `-${entry.hours} ч`}</button>`;
+}
+
+export function attendanceEntryModalHTML({
+  date,
+  entry = null,
+  dayLessonsCount = 0,
+  coveredBySick = null,
+  showFullLink = false,
+} = {}) {
+  const isEdit = Boolean(entry);
+  const hours = entry ? entry.hours : dayLessonsCount > 0 ? Math.min(dayLessonsCount, 6) : 2;
+  const reason = entry ? entry.reason : 'unexcused';
+  const note = entry ? entry.note || '' : '';
+
+  const hourPresets = [1, 2, 3, 4, 6];
+  if (dayLessonsCount > 0 && !hourPresets.includes(dayLessonsCount)) {
+    hourPresets.push(dayLessonsCount);
+    hourPresets.sort((a, b) => a - b);
+  }
+
+  return `
+    <div class="modal" data-modal="attendance-entry">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel att-modal" role="dialog" aria-modal="true" aria-labelledby="att-modal-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="att-modal__head">
+          <div class="att-modal__eyebrow">Посещаемость · 1 ч = 1 урок</div>
+          <h2 class="att-modal__title" id="att-modal-title">${isEdit ? 'Редактировать пропуск' : 'Отметить пропуск'}</h2>
+        </div>
+
+        ${
+          coveredBySick
+            ? `<div class="att-modal__notice">
+                 Эта дата попадает в период (${e(formatDateFull(coveredBySick.start))} – ${e(formatDateFull(coveredBySick.end))}), поэтому в лимит 15 ч она не засчитывается.
+               </div>`
+            : ''
+        }
+
+        <div class="att-form">
+          <div class="att-field">
+            <label class="att-field__label" for="att-date">Дата</label>
+            <input class="att-input" type="date" id="att-date" value="${e(date)}" />
+          </div>
+
+          <div class="att-field">
+            <label class="att-field__label" for="att-hours">Количество пропущенных уроков (часов)</label>
+            <div class="att-chips">
+              ${hourPresets
+                .map(
+                  (h) => `
+                    <button
+                      class="att-chip ${hours === h ? 'is-selected' : ''}"
+                      type="button"
+                      data-att-hours="${h}"
+                    >${h} ч${dayLessonsCount > 0 && h === dayLessonsCount ? ' · весь день' : ''}</button>
+                  `
+                )
+                .join('')}
+            </div>
+            <input class="att-input att-input--num" type="number" id="att-hours" min="1" max="16" value="${hours}" />
+          </div>
+
+          <div class="att-field">
+            <span class="att-field__label">Причина</span>
+            <div class="att-reasons">
+              <button class="att-reason-btn ${reason === 'unexcused' ? 'is-selected' : ''}" type="button" data-att-reason="unexcused">
+                <strong>Без причины</strong>
+                <span>идёт в счётчик</span>
+              </button>
+              <button class="att-reason-btn ${reason === 'medical' ? 'is-selected' : ''}" type="button" data-att-reason="medical">
+                <strong>Со справкой</strong>
+                <span>не считается</span>
+              </button>
+              <button class="att-reason-btn ${reason === 'statement' ? 'is-selected' : ''}" type="button" data-att-reason="statement">
+                <strong>По заявлению</strong>
+                <span>не считается</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="att-field">
+            <label class="att-field__label" for="att-note">Комментарий <span class="att-field__opt">(необязательно)</span></label>
+            <input class="att-input" type="text" id="att-note" maxlength="140" placeholder="Например, проспал первые 2 урока" value="${e(note)}" />
+          </div>
+        </div>
+
+        <div class="att-modal__actions">
+          <button class="btn btn--primary" type="button" data-att-save>Сохранить</button>
+          ${
+            isEdit
+              ? `<button class="btn btn--danger" type="button" data-att-delete="${e(date)}">${icon('trash', 'icon--sm')}<span>Удалить</span></button>`
+              : ''
+          }
+        </div>
+
+        ${
+          showFullLink
+            ? `<div class="att-modal__foot">
+                 <a class="att-modal__link" href="#/attendance" data-close-modal>
+                   Открыть календарь пропусков и больничных ${icon('arrow-right', 'icon--sm')}
+                 </a>
+               </div>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+}
+
+export function sickLeaveModalHTML({ start, end } = {}) {
+  return `
+    <div class="modal" data-modal="sick-leave">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel att-modal" role="dialog" aria-modal="true" aria-labelledby="sick-modal-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="att-modal__head">
+          <div class="att-modal__eyebrow">Уважительный период</div>
+          <h2 class="att-modal__title" id="sick-modal-title">Больничный или заявление</h2>
+          <p class="att-modal__sub">Дни в этом диапазоне не учитываются в месячном лимите 15 ч.</p>
+        </div>
+
+        <div class="att-form">
+          <div class="att-date-row">
+            <div class="att-field">
+              <label class="att-field__label" for="sick-start">С какого числа</label>
+              <input class="att-input" type="date" id="sick-start" value="${e(start)}" />
+            </div>
+            <div class="att-field">
+              <label class="att-field__label" for="sick-end">По какое число</label>
+              <input class="att-input" type="date" id="sick-end" value="${e(end)}" />
+            </div>
+          </div>
+
+          <div class="att-field">
+            <span class="att-field__label">Основание</span>
+            <div class="att-reasons att-reasons--two">
+              <button class="sick-type-btn is-selected" type="button" data-sick-type="medical">
+                <strong>Больничный (справка)</strong>
+                <span>медицинская справка</span>
+              </button>
+              <button class="sick-type-btn" type="button" data-sick-type="statement">
+                <strong>По заявлению</strong>
+                <span>семейные обстоятельства</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="att-field">
+            <label class="att-field__label" for="sick-note">Комментарий <span class="att-field__opt">(необязательно)</span></label>
+            <input class="att-input" type="text" id="sick-note" maxlength="140" placeholder="Например, ОРВИ, справка №12" />
+          </div>
+        </div>
+
+        <div class="att-modal__actions">
+          <button class="btn btn--primary" type="button" data-sick-save>Добавить период</button>
+          <button class="btn btn--ghost" type="button" data-close-modal>Отмена</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function periodDaysCount(start, end) {
+  const diff = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000);
+  return Math.max(1, diff + 1);
+}
+
+export function attendanceView(state) {
+  const now = collegeNow();
+  const monthKey = state.attendanceMonth || now.date.slice(0, 7);
+  const { year, month, days } = monthDaysRange(monthKey);
+  const monthTitle = `${MONTH_NAMES_NOM[month - 1]} ${year}`;
+  const isCurrentMonth = monthKey === now.date.slice(0, 7);
+
+  const attendance = state.attendance || { entries: {}, sickLeaves: [] };
+  const stats = computeMonthAttendance(attendance, monthKey);
+  const pct = Math.min(100, Math.round((stats.unexcusedHours / ATTENDANCE_LIMIT) * 100));
+
+  // Построение календарной сетки Пн–Вс
+  const firstWeekday = isoWeekday(days[0]); // 1..7 (Пн..Вс)
+  const leadingBlanks = firstWeekday - 1;
+  const cells = [];
+  for (let i = 0; i < leadingBlanks; i++) {
+    cells.push('<div class="att-cal__blank" aria-hidden="true"></div>');
+  }
+  for (const dateKey of days) {
+    const dayNum = Number(dateKey.slice(8, 10));
+    const isToday = dateKey === now.date;
+    const isWeekend = [6, 7].includes(isoWeekday(dateKey));
+    const sick = findSickLeaveForDate(attendance.sickLeaves, dateKey);
+    const entry = attendance.entries[dateKey];
+
+    let cellClass = 'att-cal__day';
+    let badge = '';
+    if (isToday) cellClass += ' is-today';
+    if (isWeekend) cellClass += ' is-weekend';
+    if (sick) {
+      cellClass += ' is-sick';
+      badge = `<span class="att-cal__tag att-cal__tag--sick">${sick.type === 'statement' ? 'Заявл.' : 'Больн.'}</span>`;
+    } else if (entry && entry.hours > 0) {
+      if (entry.reason === 'unexcused') {
+        cellClass += ' is-unexcused';
+        badge = `<span class="att-cal__tag att-cal__tag--unexcused">-${entry.hours} ч</span>`;
+      } else {
+        cellClass += ' is-excused';
+        badge = `<span class="att-cal__tag att-cal__tag--excused">${entry.hours} ч · ${entry.reason === 'medical' ? 'спр.' : 'заяв.'}</span>`;
+      }
+    }
+
+    cells.push(`
+      <button class="${cellClass}" type="button" data-open-attendance="${dateKey}">
+        <span class="att-cal__num">${dayNum}</span>
+        ${badge}
+      </button>
+    `);
+  }
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">${e(state.meta.institution.shortName)} · Посещаемость</div>
+        <h1 class="page-head__title">Пропуски</h1>
+        <p class="page-head__sub">Личный учёт пропущенных уроков (1 ч = 1 урок, лимит ${ATTENDANCE_LIMIT} ч в месяц)</p>
+      </div>
+      <div class="page-head__actions">
+        <div class="week-nav" aria-label="Выбор месяца">
+          <button class="week-nav__btn" type="button" data-att-month="-1" aria-label="Предыдущий месяц">${icon('chevron-left')}</button>
+          <div class="week-nav__label">
+            <strong>${e(monthTitle)}</strong>
+            <span>${isCurrentMonth ? 'текущий месяц' : 'архив / план'}</span>
+          </div>
+          <button class="week-nav__btn" type="button" data-att-month="1" aria-label="Следующий месяц">${icon('chevron-right')}</button>
+          <button class="week-nav__today" type="button" data-att-month="current">Сейчас</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="att-hero att-tone--${stats.tone}">
+      <div class="att-hero__top">
+        <div>
+          <span class="att-status-pill att-tone--${stats.tone}">${e(stats.label)}</span>
+          <div class="att-hero__count">
+            <strong>${stats.unexcusedHours}</strong>
+            <span>/ ${ATTENDANCE_LIMIT} ч</span>
+          </div>
+          <p class="att-hero__sub">Неуважительных за ${e(monthTitle.toLowerCase())}</p>
+        </div>
+        <div class="att-hero__actions">
+          <button class="btn btn--primary" type="button" data-open-attendance>${icon('plus', 'icon--sm')}<span>Отметить пропуск</span></button>
+          <button class="btn btn--ghost" type="button" data-open-sick-leave>Больничный / период</button>
+        </div>
+      </div>
+
+      <div class="att-hero__bar" aria-hidden="true">
+        <span style="width:${pct}%"></span>
+      </div>
+
+      <div class="att-hero__meta">
+        <div class="att-stat">
+          <span>По уважительной (справка / заявление)</span>
+          <strong>${stats.excusedHours} ч</strong>
+        </div>
+        <div class="att-stat">
+          <span>Дней на больничном / по заявлению</span>
+          <strong>${stats.sickDays} дн.</strong>
+        </div>
+        <div class="att-legend">
+          <span class="att-dot att-dot--green">1–10</span>
+          <span class="att-dot att-dot--yellow">11–14</span>
+          <span class="att-dot att-dot--red">15–20</span>
+          <span class="att-dot att-dot--maroon">21+</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="att-grid">
+      <section class="att-card">
+        <div class="att-card__head">
+          <h2>Календарь · ${e(monthTitle)}</h2>
+          <span class="att-card__hint">Нажмите на день, чтобы отметить пропуск</span>
+        </div>
+        <div class="att-cal__weekdays" aria-hidden="true">
+          <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+        </div>
+        <div class="att-cal__grid">${cells.join('')}</div>
+      </section>
+
+      <div class="att-side">
+        <section class="att-card">
+          <div class="att-card__head">
+            <h2>Больничные и заявления</h2>
+            <button class="btn btn--soft btn--sm" type="button" data-open-sick-leave>${icon('plus', 'icon--sm')} Добавить</button>
+          </div>
+          ${
+            attendance.sickLeaves.length
+              ? `<div class="att-periods">
+                   ${attendance.sickLeaves
+                     .map((item) => {
+                       const countDays = periodDaysCount(item.start, item.end);
+                       return `
+                         <div class="att-period">
+                           <div class="att-period__info">
+                             <div class="att-period__dates">
+                               ${e(formatDateFull(item.start))} — ${e(formatDateFull(item.end))}
+                               <span class="att-period__days">${countDays} ${pluralRu(countDays, ['день', 'дня', 'дней'])}</span>
+                             </div>
+                             <div class="att-period__meta">
+                               <span class="att-pill att-pill--excused">${item.type === 'statement' ? 'По заявлению' : 'Больничный'}</span>
+                               ${item.note ? `<span>${e(item.note)}</span>` : ''}
+                             </div>
+                           </div>
+                           <button class="icon-btn att-period__del" type="button" data-sick-delete="${e(item.id)}" aria-label="Удалить период" title="Удалить период">
+                             ${icon('trash', 'icon--sm')}
+                           </button>
+                         </div>
+                       `;
+                     })
+                     .join('')}
+                 </div>`
+              : `<p class="att-card__empty">Нет добавленных периодов. Добавьте даты больничного или заявления — эти дни не будут засчитываться в лимит 15 ч.</p>`
+          }
+        </section>
+
+        <section class="att-card">
+          <div class="att-card__head">
+            <h2>Записи за месяц</h2>
+            <span class="att-card__hint">${stats.entries.length} ${pluralRu(stats.entries.length, ['день', 'дня', 'дней'])}</span>
+          </div>
+          ${
+            stats.entries.length
+              ? `<div class="att-log">
+                   ${stats.entries
+                     .map(
+                       (item) => `
+                         <button class="att-log__row" type="button" data-open-attendance="${e(item.date)}">
+                           <div class="att-log__main">
+                             <div class="att-log__date">${e(weekdayShort(item.date, true))}, ${e(formatDateFull(item.date))}</div>
+                             <div class="att-log__meta">
+                               <span class="att-pill ${item.effectiveExcused ? 'att-pill--excused' : 'att-pill--unexcused'}">
+                                 ${item.coveredBySick ? 'Больничный' : e(REASON_LABELS[item.reason] || 'Без причины')}
+                               </span>
+                               ${item.note ? `<span class="att-log__note">${e(item.note)}</span>` : ''}
+                             </div>
+                           </div>
+                           <strong class="att-log__hours ${item.effectiveExcused ? 'is-excused' : ''}">${item.hours} ч</strong>
+                         </button>
+                       `
+                     )
+                     .join('')}
+                 </div>`
+              : `<p class="att-card__empty">В этом месяце пропусков пока не отмечено.</p>`
+          }
+        </section>
+      </div>
+    </div>
   `;
 }
 

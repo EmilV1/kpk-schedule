@@ -12,6 +12,8 @@ import {
   weekdayShort,
 } from './time.js';
 import {
+  attendanceEntryModalHTML,
+  attendanceView,
   buildingsView,
   errorView,
   filterGroups,
@@ -25,12 +27,14 @@ import {
   scheduleView,
   sessionGradeModalHTML,
   sessionView,
+  sickLeaveModalHTML,
   skeletonView,
   specialtyChips,
   teacherGridHTML,
   teacherModalHTML,
   teacherScheduleView,
   teachersView,
+  UPDATE_SLIDES,
   updateModalHTML,
   welcomeView,
   winterBallModalHTML,
@@ -40,13 +44,24 @@ const CURRENT_WEEK_KEY = 'kpk:group';
 const FAVORITES_KEY = 'kpk:favorites';
 const NOTES_KEY = 'kpk:lesson-notes';
 const SESSION_GRADES_KEY = 'kpk:session-grades';
-const UPDATE_SEEN_KEY = 'kpk:update-v2-seen';
+const ATTENDANCE_KEY = 'kpk:attendance';
+const SEEN_UPDATES_KEY = 'kpk:seen-updates';
 const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
 const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 
 function loadObjectStorage(key) {
   const raw = storage.get(key, {});
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+function loadAttendance() {
+  const raw = loadObjectStorage(ATTENDANCE_KEY);
+  const entries =
+    raw.entries && typeof raw.entries === 'object' && !Array.isArray(raw.entries)
+      ? raw.entries
+      : {};
+  const sickLeaves = Array.isArray(raw.sickLeaves) ? raw.sickLeaves : [];
+  return { entries, sickLeaves };
 }
 
 const state = {
@@ -85,6 +100,8 @@ const state = {
   favorites: Array.isArray(storage.get(FAVORITES_KEY, [])) ? storage.get(FAVORITES_KEY, []) : [],
   notes: loadObjectStorage(NOTES_KEY),
   sessionGrades: loadObjectStorage(SESSION_GRADES_KEY),
+  attendance: loadAttendance(),
+  attendanceMonth: null,
   session: {
     data: {},
     loading: false,
@@ -93,6 +110,7 @@ const state = {
   },
   activeNoteLesson: null,
   noteSaving: false,
+  activeUpdateSlides: null,
   mobileDay: null,
   syncing: false,
   stale: false,
@@ -160,6 +178,7 @@ function parseRoute() {
   }
   if (segments[0] === 'teachers') return { name: 'teachers' };
   if (segments[0] === 'session') return { name: 'session' };
+  if (segments[0] === 'attendance') return { name: 'attendance' };
   if (segments[0] === 'map') {
     if (!segments[1]) return { name: 'buildings' };
     const floor = Number(segments[1]);
@@ -202,6 +221,7 @@ function updateHeader() {
     map: 'map',
     buildings: 'map',
     session: 'session',
+    attendance: 'attendance',
   };
   const active = navMap[state.route.name] || '';
   for (const link of $$('[data-nav]')) {
@@ -241,6 +261,8 @@ function updateTitle() {
     document.title = 'Карта кабинетов — выбор здания · КПК';
   } else if (state.route.name === 'session') {
     document.title = state.group ? `${state.group.name} — сессия · КПК` : 'Сессия — КПК';
+  } else if (state.route.name === 'attendance') {
+    document.title = 'Пропуски — КПК';
   } else if (state.route.name === 'teacher' && state.teacher) {
     document.title = `${state.teacher.fio} — расписание · КПК`;
   } else {
@@ -286,6 +308,8 @@ function render() {
     view = buildingsView(state);
   } else if (state.route.name === 'session') {
     view = sessionView(state);
+  } else if (state.route.name === 'attendance') {
+    view = attendanceView(state);
   } else if (state.route.name === 'teacher') {
     view = teacherScheduleView(state);
   } else if (state.route.name === 'schedule' && state.group) {
@@ -594,6 +618,151 @@ function clearSessionGrade() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Посещаемость и пропуски                                             */
+/* ------------------------------------------------------------------ */
+
+function persistAttendance() {
+  storage.set(ATTENDANCE_KEY, state.attendance);
+}
+
+function lessonsCountOnDate(dateKey) {
+  const lessons = state.schedule?.lessons || state.liveSchedule?.lessons || [];
+  if (!lessons.length) return 0;
+  const slots = new Set();
+  for (const lesson of lessons) {
+    if (lesson.date === dateKey) {
+      slots.add(`${lesson.startTime || lesson.lessonNumber}`);
+    }
+  }
+  return slots.size;
+}
+
+function openAttendanceModal(dateKey = null) {
+  const targetDate = isDateKey(dateKey) ? dateKey : collegeNow().date;
+  const existing = state.attendance.entries[targetDate] || null;
+  const dayLessonsCount = lessonsCountOnDate(targetDate);
+  const coveredBySick = state.attendance.sickLeaves.find(
+    (item) => item.start <= targetDate && targetDate <= item.end
+  );
+  openModal(
+    attendanceEntryModalHTML({
+      date: targetDate,
+      entry: existing,
+      dayLessonsCount,
+      coveredBySick,
+      showFullLink: state.route.name !== 'attendance',
+    })
+  );
+}
+
+function saveAttendanceEntry() {
+  const dateInput = $('#att-date');
+  const hoursInput = $('#att-hours');
+  const noteInput = $('#att-note');
+  const reasonBtn = $('.att-reason-btn.is-selected');
+
+  const date = (dateInput?.value || '').trim();
+  const hours = Number(hoursInput?.value || 0);
+  const reason = reasonBtn?.dataset.attReason || 'unexcused';
+  const note = (noteInput?.value || '').trim();
+
+  if (!isDateKey(date)) {
+    showToast('Выберите корректную дату', 'error');
+    dateInput?.focus();
+    return;
+  }
+  if (!Number.isInteger(hours) || hours < 1 || hours > 16) {
+    showToast('Укажите количество часов от 1 до 16', 'error');
+    hoursInput?.focus();
+    return;
+  }
+
+  state.attendance.entries[date] = {
+    hours,
+    reason,
+    note,
+    updatedAt: Date.now(),
+  };
+  persistAttendance();
+  if (state.route.name === 'attendance') {
+    state.attendanceMonth = date.slice(0, 7);
+  }
+  closeModal();
+  render();
+  showToast('Пропуск сохранён');
+}
+
+function deleteAttendanceEntry(dateKey) {
+  const key = isDateKey(dateKey) ? dateKey : ($('#att-date')?.value || '').trim();
+  if (!key || !state.attendance.entries[key]) return;
+  delete state.attendance.entries[key];
+  persistAttendance();
+  closeModal();
+  render();
+  showToast('Запись о пропуске удалена');
+}
+
+function openSickLeaveModal() {
+  const today = collegeNow().date;
+  openModal(sickLeaveModalHTML({ start: today, end: today }));
+}
+
+function saveSickLeave() {
+  const start = ($('#sick-start')?.value || '').trim();
+  const end = ($('#sick-end')?.value || '').trim();
+  const type = $('.sick-type-btn.is-selected')?.dataset.sickType || 'medical';
+  const note = ($('#sick-note')?.value || '').trim();
+
+  if (!isDateKey(start) || !isDateKey(end)) {
+    showToast('Укажите даты начала и конца периода', 'error');
+    return;
+  }
+  if (end < start) {
+    showToast('Дата окончания не может быть раньше начала', 'error');
+    return;
+  }
+
+  state.attendance.sickLeaves.push({
+    id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    start,
+    end,
+    type,
+    note,
+  });
+  state.attendance.sickLeaves.sort((a, b) => b.start.localeCompare(a.start));
+  persistAttendance();
+  if (state.route.name === 'attendance') {
+    state.attendanceMonth = start.slice(0, 7);
+  }
+  closeModal();
+  render();
+  showToast(type === 'statement' ? 'Период по заявлению добавлен' : 'Больничный добавлен');
+}
+
+function deleteSickLeave(id) {
+  const before = state.attendance.sickLeaves.length;
+  state.attendance.sickLeaves = state.attendance.sickLeaves.filter((item) => item.id !== id);
+  if (state.attendance.sickLeaves.length === before) return;
+  persistAttendance();
+  render();
+  showToast('Период удалён');
+}
+
+function shiftAttendanceMonth(direction) {
+  const todayMonth = collegeNow().date.slice(0, 7);
+  if (direction === 'current') {
+    state.attendanceMonth = todayMonth;
+    render();
+    return;
+  }
+  const current = state.attendanceMonth || todayMonth;
+  const [y, m] = current.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + Number(direction), 1));
+  state.attendanceMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  render();
+}
+
+/* ------------------------------------------------------------------ */
 /* Применение маршрута                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -690,6 +859,16 @@ async function applyRoute() {
     return;
   }
 
+  if (route.name === 'attendance') {
+    state.route = { name: 'attendance' };
+    if (!state.attendanceMonth) {
+      state.attendanceMonth = collegeNow().date.slice(0, 7);
+    }
+    render();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    return;
+  }
+
   if (route.name === 'map') {
     state.route = { name: 'map' };
     if ([1, 2, 3, 4].includes(route.floor)) state.map.floor = route.floor;
@@ -754,7 +933,8 @@ function closeModal() {
   if (activeModal?.dataset.modal === 'winter-ball') {
     storage.set(WINTER_BALL_DISMISSED_KEY, Date.now());
   } else if (activeModal?.dataset.modal === 'site-update') {
-    storage.set(UPDATE_SEEN_KEY, true);
+    markUpdatesSeen(state.activeUpdateSlides || UPDATE_SLIDES);
+    state.activeUpdateSlides = null;
   }
   const hadModal = Boolean(activeModal);
   if (root) root.innerHTML = '';
@@ -920,20 +1100,45 @@ function openWinterBallModal() {
   openModal(winterBallModalHTML());
 }
 
+function getSeenUpdateIds() {
+  const saved = storage.get(SEEN_UPDATES_KEY, []);
+  const set = new Set(Array.isArray(saved) ? saved : []);
+  if (storage.get('kpk:update-notes-seen', false)) {
+    set.add('notes');
+  }
+  if (storage.get('kpk:update-v2-seen', false)) {
+    set.add('notes');
+    set.add('session');
+  }
+  return set;
+}
+
+function markUpdatesSeen(slides) {
+  const set = getSeenUpdateIds();
+  for (const slide of slides || []) {
+    if (slide?.id) set.add(slide.id);
+  }
+  storage.set(SEEN_UPDATES_KEY, [...set]);
+}
+
 /**
- * Показывает одноразовое окно об обновлении сайта (только 1 раз).
+ * Показывает одноразовое окно только с непросмотренными обновлениями сайта.
  */
 function maybeOpenUpdateModal() {
   if ($('.modal')) return false;
-  if (storage.get(UPDATE_SEEN_KEY, false)) return false;
-  openModal(updateModalHTML(0));
+  const seen = getSeenUpdateIds();
+  const unseen = UPDATE_SLIDES.filter((slide) => !seen.has(slide.id));
+  if (!unseen.length) return false;
+  state.activeUpdateSlides = unseen;
+  openModal(updateModalHTML(unseen, 0));
   return true;
 }
 
 function goUpdateModalStep(step) {
   const root = $('#modal-root');
-  if (!root) return;
-  root.innerHTML = updateModalHTML(step);
+  const slides = state.activeUpdateSlides || UPDATE_SLIDES;
+  if (!root || !slides.length) return;
+  root.innerHTML = updateModalHTML(slides, step);
   requestAnimationFrame(() => {
     const btn = root.querySelector('.update-modal__actions .btn--primary');
     if (btn) btn.focus({ preventScroll: true });
@@ -1437,6 +1642,74 @@ function onDocumentClick(event) {
   const sessionClearButton = target.closest('[data-session-clear]');
   if (sessionClearButton) {
     clearSessionGrade();
+    return;
+  }
+
+  const openAttendanceButton = target.closest('[data-open-attendance]');
+  if (openAttendanceButton) {
+    openAttendanceModal(openAttendanceButton.dataset.openAttendance || null);
+    return;
+  }
+
+  const attHoursChip = target.closest('[data-att-hours]');
+  if (attHoursChip) {
+    const input = $('#att-hours');
+    if (input) input.value = attHoursChip.dataset.attHours;
+    for (const btn of $$('[data-att-hours]')) {
+      btn.classList.toggle('is-selected', btn === attHoursChip);
+    }
+    return;
+  }
+
+  const attReasonBtn = target.closest('[data-att-reason]');
+  if (attReasonBtn) {
+    for (const btn of $$('[data-att-reason]')) {
+      btn.classList.toggle('is-selected', btn === attReasonBtn);
+    }
+    return;
+  }
+
+  const attSaveBtn = target.closest('[data-att-save]');
+  if (attSaveBtn) {
+    saveAttendanceEntry();
+    return;
+  }
+
+  const attDeleteBtn = target.closest('[data-att-delete]');
+  if (attDeleteBtn) {
+    deleteAttendanceEntry(attDeleteBtn.dataset.attDelete || null);
+    return;
+  }
+
+  const openSickBtn = target.closest('[data-open-sick-leave]');
+  if (openSickBtn) {
+    openSickLeaveModal();
+    return;
+  }
+
+  const sickTypeBtn = target.closest('[data-sick-type]');
+  if (sickTypeBtn) {
+    for (const btn of $$('[data-sick-type]')) {
+      btn.classList.toggle('is-selected', btn === sickTypeBtn);
+    }
+    return;
+  }
+
+  const sickSaveBtn = target.closest('[data-sick-save]');
+  if (sickSaveBtn) {
+    saveSickLeave();
+    return;
+  }
+
+  const sickDeleteBtn = target.closest('[data-sick-delete]');
+  if (sickDeleteBtn) {
+    deleteSickLeave(sickDeleteBtn.dataset.sickDelete);
+    return;
+  }
+
+  const attMonthBtn = target.closest('[data-att-month]');
+  if (attMonthBtn) {
+    shiftAttendanceMonth(attMonthBtn.dataset.attMonth);
     return;
   }
 
