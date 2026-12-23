@@ -12,6 +12,8 @@ import {
   weekdayShort,
 } from './time.js';
 import {
+  adminLoginModalHTML,
+  adminPanelModalHTML,
   attendanceEntryModalHTML,
   attendanceView,
   buildingsView,
@@ -58,6 +60,7 @@ const NOTES_KEY = 'kpk:lesson-notes';
 const SESSION_GRADES_KEY = 'kpk:session-grades';
 const ATTENDANCE_KEY = 'kpk:attendance';
 const SEEN_UPDATES_KEY = 'kpk:seen-updates';
+const VISITOR_ID_KEY = 'kpk:visitor-id';
 const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
 const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 
@@ -123,6 +126,7 @@ const state = {
   activeNoteLesson: null,
   noteDraft: null,
   noteSaving: false,
+  adminPassword: null,
   activeUpdateSlides: null,
   mobileDay: null,
   syncing: false,
@@ -135,6 +139,36 @@ let mapRequest = 0;
 let liveTimer = null;
 let autoRefreshTimer = null;
 let lastFocused = null;
+let brandClickCount = 0;
+let brandClickTimer = null;
+let lastTrackKey = '';
+let lastTrackAt = 0;
+
+function getVisitorId() {
+  let vid = storage.get(VISITOR_ID_KEY, '');
+  if (typeof vid !== 'string' || !/^[a-zA-Z0-9_-]{6,64}$/.test(vid)) {
+    vid = `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    storage.set(VISITOR_ID_KEY, vid);
+  }
+  return vid;
+}
+
+function trackVisit(routeName = state.route?.name || 'schedule') {
+  const group = state.group?.name || null;
+  const key = `${routeName}|${group || ''}`;
+  const now = Date.now();
+  if (key === lastTrackKey && now - lastTrackAt < 30_000) return;
+  lastTrackKey = key;
+  lastTrackAt = now;
+  const device = window.matchMedia && window.matchMedia('(max-width: 760px)').matches ? 'mobile' : 'desktop';
+  api.trackHit({
+    vid: getVisitorId(),
+    route: routeName,
+    group,
+    device,
+    theme: currentTheme(),
+  });
+}
 
 /* ------------------------------------------------------------------ */
 /* Тема                                                                */
@@ -970,6 +1004,9 @@ function closeModal() {
   state.activeNoteLesson = null;
   state.noteDraft = null;
   state.noteSaving = false;
+  if (activeModal?.dataset.modal === 'admin-panel' || activeModal?.dataset.modal === 'admin-login') {
+    state.adminPassword = null;
+  }
   state.session.activeItem = null;
   if (hadModal && lastFocused && document.contains(lastFocused)) {
     lastFocused.focus({ preventScroll: true });
@@ -1426,6 +1463,7 @@ function selectGroup(name) {
   closeModal();
   if (state.route.name === 'session') {
     state.group = group;
+    trackVisit('session');
     render();
     loadSession(group, { token: routeToken });
     return;
@@ -1798,8 +1836,70 @@ async function autoRefresh() {
 /* События                                                             */
 /* ------------------------------------------------------------------ */
 
+function openAdminLoginModal(error = '') {
+  openModal(adminLoginModalHTML({ error }));
+  requestAnimationFrame(() => {
+    const input = $('#admin-password');
+    if (input) input.focus({ preventScroll: true });
+  });
+}
+
+async function submitAdminLogin(password) {
+  const pwd = String(password || '');
+  if (!pwd) {
+    openAdminLoginModal('Введите пароль');
+    return;
+  }
+  openModal(adminLoginModalHTML({ loading: true }));
+  try {
+    const stats = await api.adminStats(pwd);
+    state.adminPassword = pwd;
+    openModal(adminPanelModalHTML(stats));
+  } catch (err) {
+    openAdminLoginModal(err?.message || 'Неверный пароль');
+  }
+}
+
+async function refreshAdminStats() {
+  if (!state.adminPassword) return;
+  try {
+    const stats = await api.adminStats(state.adminPassword);
+    if ($('[data-modal="admin-panel"]')) {
+      openModal(adminPanelModalHTML(stats));
+      showToast('Статистика обновлена');
+    }
+  } catch (err) {
+    showToast(err?.message || 'Не удалось обновить статистику', 'error');
+  }
+}
+
 function onDocumentClick(event) {
   const target = event.target;
+
+  const brandLink = target.closest('#brand-link');
+  if (brandLink) {
+    brandClickCount++;
+    clearTimeout(brandClickTimer);
+    brandClickTimer = setTimeout(() => {
+      brandClickCount = 0;
+    }, 2500);
+    if (brandClickCount >= 2) {
+      event.preventDefault();
+    }
+    if (brandClickCount >= 15) {
+      brandClickCount = 0;
+      clearTimeout(brandClickTimer);
+      openAdminLoginModal();
+      return;
+    }
+    if (brandClickCount >= 2) return;
+  }
+
+  const adminRefreshBtn = target.closest('[data-admin-refresh]');
+  if (adminRefreshBtn) {
+    refreshAdminStats();
+    return;
+  }
 
   const closeLightbox = target.closest('[data-close-lightbox]');
   if (closeLightbox) {
@@ -2226,6 +2326,7 @@ async function init() {
     state.ready = true;
     state.bootstrapError = null;
     await applyRoute();
+    trackVisit(state.route.name);
     if (!maybeOpenUpdateModal()) {
       maybeOpenWinterBallModal();
     }
@@ -2239,13 +2340,22 @@ async function init() {
   }
 }
 
+function onDocumentSubmit(event) {
+  if (event.target?.id === 'admin-login-form') {
+    event.preventDefault();
+    const pwd = $('#admin-password')?.value || '';
+    submitAdminLogin(pwd);
+  }
+}
+
 document.addEventListener('click', onDocumentClick);
+document.addEventListener('submit', onDocumentSubmit);
 document.addEventListener('input', onDocumentInput);
 document.addEventListener('change', onDocumentChange);
 document.addEventListener('keydown', onDocumentKeydown);
 
 window.addEventListener('hashchange', () => {
-  applyRoute();
+  applyRoute().then(() => trackVisit(state.route.name));
 });
 
 init();

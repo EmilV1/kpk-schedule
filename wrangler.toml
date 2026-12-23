@@ -5,3 +5,8 @@ compatibility_date = "2026-11-01"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kpk-schedule-db"
+database_id = "a458c49a-ccc3-49f2-8004-a1b7803439d7"

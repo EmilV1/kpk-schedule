@@ -11,9 +11,24 @@ const http = require('http');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const crypto = require('crypto');
 const zlib = require('zlib');
 
 const { API_ROOT, DATA_DIR, refreshAll } = require('./lib/scrape');
+
+const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
+const DEFAULT_ADMIN_HASH = '58496f3c28516340014895f519986e64fbe20bf1f5a7760887059a5d844761a8';
+const ALLOWED_ROUTES = new Set([
+  'schedule',
+  'teachers',
+  'map',
+  'buildings',
+  'session',
+  'attendance',
+  'welcome',
+  'teacher',
+]);
+const VISITOR_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 
 const ROOT = path.resolve(__dirname);
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -492,6 +507,223 @@ async function handleRoomsApi(req, res, url) {
   }
 }
 
+function readJsonBody(req, limitBytes = 16384) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(new Error('Body too large'));
+        req.destroy();
+        return;
+      }
+      raw += chunk.toString('utf8');
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sha256HexLocal(str) {
+  return crypto.createHash('sha256').update(String(str || '')).digest('hex');
+}
+
+function verifyAdminPasswordLocal(password) {
+  if (!password) return false;
+  const given = Buffer.from(sha256HexLocal(password), 'hex');
+  const expectedHex = process.env.ADMIN_PASSWORD
+    ? sha256HexLocal(process.env.ADMIN_PASSWORD)
+    : DEFAULT_ADMIN_HASH;
+  const expected = Buffer.from(expectedHex, 'hex');
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
+
+let analyticsState = null;
+
+function loadAnalyticsLocal() {
+  if (analyticsState) return analyticsState;
+  try {
+    const raw = JSON.parse(fs.readFileSync(ANALYTICS_FILE, 'utf8'));
+    analyticsState = {
+      visitors: raw.visitors && typeof raw.visitors === 'object' ? raw.visitors : {},
+      dailyVisitors: raw.dailyVisitors && typeof raw.dailyVisitors === 'object' ? raw.dailyVisitors : {},
+      dailyRoutes: raw.dailyRoutes && typeof raw.dailyRoutes === 'object' ? raw.dailyRoutes : {},
+    };
+  } catch {
+    analyticsState = { visitors: {}, dailyVisitors: {}, dailyRoutes: {} };
+  }
+  return analyticsState;
+}
+
+async function saveAnalyticsLocal() {
+  if (!analyticsState) return;
+  try {
+    await fsp.mkdir(DATA_DIR, { recursive: true });
+    await fsp.writeFile(ANALYTICS_FILE, JSON.stringify(analyticsState), 'utf8');
+  } catch (err) {
+    console.error('[server] analytics save:', err);
+  }
+}
+
+async function handleAnalyticsHitLocal(req, res) {
+  if (req.method !== 'POST') return sendError(res, 405, 'Используйте POST');
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    return sendError(res, 400, 'Некорректный JSON');
+  }
+
+  const vid = String(body?.vid || '').trim();
+  if (!VISITOR_ID_RE.test(vid)) return sendError(res, 400, 'Некорректный идентификатор');
+
+  const rawRoute = String(body?.route || 'schedule').trim().toLowerCase();
+  const route = ALLOWED_ROUTES.has(rawRoute) ? rawRoute : 'schedule';
+  const rawDevice = String(body?.device || '').trim().toLowerCase();
+  const device = rawDevice === 'mobile' || rawDevice === 'desktop' ? rawDevice : null;
+  const rawTheme = String(body?.theme || '').trim().toLowerCase();
+  const theme = rawTheme === 'dark' || rawTheme === 'light' ? rawTheme : null;
+  const rawGroup = typeof body?.group === 'string' ? body.group.trim().slice(0, 40) : '';
+  const group = rawGroup || null;
+
+  const today = moscowNow().date;
+  const nowIso = new Date().toISOString();
+  const data = loadAnalyticsLocal();
+
+  const existing = data.visitors[vid];
+  if (existing) {
+    existing.last_seen = nowIso;
+    existing.last_date = today;
+    if (group) existing.last_group = group;
+    if (device) existing.device = device;
+    if (theme) existing.theme = theme;
+    existing.visits = (existing.visits || 0) + 1;
+  } else {
+    data.visitors[vid] = {
+      vid,
+      first_seen: nowIso,
+      first_date: today,
+      last_seen: nowIso,
+      last_date: today,
+      last_group: group,
+      device,
+      theme,
+      visits: 1,
+    };
+  }
+
+  if (!data.dailyVisitors[today]) data.dailyVisitors[today] = {};
+  data.dailyVisitors[today][vid] = (data.dailyVisitors[today][vid] || 0) + 1;
+
+  if (!data.dailyRoutes[today]) data.dailyRoutes[today] = {};
+  data.dailyRoutes[today][route] = (data.dailyRoutes[today][route] || 0) + 1;
+
+  await saveAnalyticsLocal();
+  return sendJson(res, 200, { ok: true });
+}
+
+async function handleAdminStatsLocal(req, res) {
+  if (req.method !== 'POST') return sendError(res, 405, 'Используйте POST');
+  let body = {};
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    /* allow bearer header fallback */
+  }
+  const auth = req.headers.authorization || '';
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const password = typeof body?.password === 'string' && body.password ? body.password : bearer;
+
+  if (!verifyAdminPasswordLocal(password)) {
+    return sendError(res, 401, 'Неверный пароль');
+  }
+
+  const data = loadAnalyticsLocal();
+  const today = moscowNow().date;
+  const onlineSince = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const weekStart = datePlusDays(today, -6);
+  const monthStart = datePlusDays(today, -29);
+
+  const visitorsList = Object.values(data.visitors);
+  const totalUnique = visitorsList.length;
+  const newToday = visitorsList.filter((v) => v.first_date === today).length;
+  const onlineNow = visitorsList.filter((v) => v.last_seen >= onlineSince).length;
+
+  const todayMap = data.dailyVisitors[today] || {};
+  const todayUnique = Object.keys(todayMap).length;
+  const todayHits = Object.values(todayMap).reduce((sum, n) => sum + (Number(n) || 0), 0);
+
+  const weekSet = new Set();
+  const monthSet = new Set();
+  for (const [day, map] of Object.entries(data.dailyVisitors)) {
+    if (day >= monthStart) {
+      for (const vid of Object.keys(map)) {
+        monthSet.add(vid);
+        if (day >= weekStart) weekSet.add(vid);
+      }
+    }
+  }
+
+  const dailySeries = [];
+  for (let i = 13; i >= 0; i--) {
+    const day = datePlusDays(today, -i);
+    const map = data.dailyVisitors[day] || {};
+    const hits = Object.values(map).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    dailySeries.push({ day, unique: Object.keys(map).length, hits });
+  }
+
+  const groupCounts = {};
+  const devices = { mobile: 0, desktop: 0 };
+  const themes = { dark: 0, light: 0 };
+  for (const v of visitorsList) {
+    if (v.last_group) groupCounts[v.last_group] = (groupCounts[v.last_group] || 0) + 1;
+    if (v.device === 'mobile' || v.device === 'desktop') devices[v.device]++;
+    if (v.theme === 'dark' || v.theme === 'light') themes[v.theme]++;
+  }
+  const topGroups = Object.entries(groupCounts)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+
+  const routeCounts = {};
+  for (const [day, map] of Object.entries(data.dailyRoutes)) {
+    if (day >= monthStart) {
+      for (const [route, hits] of Object.entries(map)) {
+        routeCounts[route] = (routeCounts[route] || 0) + (Number(hits) || 0);
+      }
+    }
+  }
+  const routes = Object.entries(routeCounts)
+    .map(([route, hits]) => ({ route, hits }))
+    .sort((a, b) => b.hits - a.hits);
+
+  return sendJson(res, 200, {
+    totalUnique,
+    todayUnique,
+    todayHits,
+    newToday,
+    returningToday: Math.max(0, todayUnique - newToday),
+    onlineNow,
+    weekUnique: weekSet.size,
+    monthUnique: monthSet.size,
+    dailySeries,
+    topGroups,
+    routes,
+    devices,
+    themes,
+    storage: 'local-file',
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 async function handleApi(req, res, url) {
   const pathname = url.pathname;
 
@@ -541,6 +773,14 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/rooms') {
     return await handleRoomsApi(req, res, url);
+  }
+
+  if (pathname === '/api/analytics/hit') {
+    return await handleAnalyticsHitLocal(req, res);
+  }
+
+  if (pathname === '/api/admin/stats') {
+    return await handleAdminStatsLocal(req, res);
   }
 
   if (pathname === '/api/schedule' || pathname === '/api/teacher-schedule') {    const kind = pathname === '/api/teacher-schedule' ? 'teacher' : 'group';
@@ -647,8 +887,12 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      const isRefresh = req.method === 'POST' && url.pathname === '/api/refresh';
-      if (!isRefresh) return sendError(res, 405, 'Метод не поддерживается');
+      const allowedPost =
+        req.method === 'POST' &&
+        (url.pathname === '/api/refresh' ||
+          url.pathname === '/api/analytics/hit' ||
+          url.pathname === '/api/admin/stats');
+      if (!allowedPost) return sendError(res, 405, 'Метод не поддерживается');
     }
 
     if (url.pathname.startsWith('/api/')) {

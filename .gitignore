@@ -8,5 +8,6 @@ node_modules/
 .cdp*/
 dom*.html
 data/schedule-cache.json
+data/analytics.json
 *.log
 .DS_Store

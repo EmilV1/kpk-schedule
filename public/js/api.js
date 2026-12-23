@@ -43,4 +43,23 @@ export const api = {
     if (fresh) params.set('fresh', '1');
     return request(`/api/rooms?${params}`);
   },
+
+  trackHit(payload) {
+    return fetch('/api/analytics/hit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {
+      /* тихо игнорируем ошибки аналитики */
+    });
+  },
+
+  adminStats(password) {
+    return request('/api/admin/stats', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+  },
 };

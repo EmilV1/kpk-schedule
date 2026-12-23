@@ -13,6 +13,18 @@ const PUBLICATION_ID = '01a058c16a6e7b1a8b8ae632e9e51329';
 const API_ROOT = `https://site.mstimetables.ru/api/publications/${PUBLICATION_ID}`;
 const CACHE_SECONDS = 120;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DEFAULT_ADMIN_HASH = '58496f3c28516340014895f519986e64fbe20bf1f5a7760887059a5d844761a8';
+const ALLOWED_ROUTES = new Set([
+  'schedule',
+  'teachers',
+  'map',
+  'buildings',
+  'session',
+  'attendance',
+  'welcome',
+  'teacher',
+]);
+const VISITOR_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -44,6 +56,14 @@ export default {
 
       if (url.pathname === '/api/rooms') {
         return await handleRooms(request, env, ctx);
+      }
+
+      if (url.pathname === '/api/analytics/hit') {
+        return await handleAnalyticsHit(request, env);
+      }
+
+      if (url.pathname === '/api/admin/stats') {
+        return await handleAdminStats(request, env);
       }
 
       if (url.pathname.startsWith('/api/')) {
@@ -514,5 +534,220 @@ function summarizeLesson(lesson) {
     replacement:
       lesson.replacementType && lesson.replacementType !== 'none' ? 'замена' : null,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Аналитика и админ-панель                                            */
+/* ------------------------------------------------------------------ */
+
+async function sha256Hex(str) {
+  const bytes = new TextEncoder().encode(String(str || ''));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function timingSafeEqualStr(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function verifyAdminPassword(password, env) {
+  if (!password) return false;
+  const given = await sha256Hex(password);
+  const expected = env?.ADMIN_PASSWORD ? await sha256Hex(env.ADMIN_PASSWORD) : DEFAULT_ADMIN_HASH;
+  return timingSafeEqualStr(given, expected);
+}
+
+async function handleAnalyticsHit(request, env) {
+  if (request.method !== 'POST') {
+    return json({ error: 'Используйте POST' }, 405);
+  }
+  if (!env?.DB) {
+    return json({ ok: true, skipped: true });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Некорректный JSON' }, 400);
+  }
+
+  const vid = String(body?.vid || '').trim();
+  if (!VISITOR_ID_RE.test(vid)) {
+    return json({ error: 'Некорректный идентификатор' }, 400);
+  }
+
+  const rawRoute = String(body?.route || 'schedule').trim().toLowerCase();
+  const route = ALLOWED_ROUTES.has(rawRoute) ? rawRoute : 'schedule';
+  const rawDevice = String(body?.device || '').trim().toLowerCase();
+  const device = rawDevice === 'mobile' || rawDevice === 'desktop' ? rawDevice : null;
+  const rawTheme = String(body?.theme || '').trim().toLowerCase();
+  const theme = rawTheme === 'dark' || rawTheme === 'light' ? rawTheme : null;
+  const rawGroup = typeof body?.group === 'string' ? body.group.trim().slice(0, 40) : '';
+  const group = rawGroup || null;
+
+  const today = collegeNowParts().date;
+  const nowIso = new Date().toISOString();
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO visitors (vid, first_seen, first_date, last_seen, last_date, last_group, device, theme, visits)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+       ON CONFLICT(vid) DO UPDATE SET
+         last_seen = excluded.last_seen,
+         last_date = excluded.last_date,
+         last_group = COALESCE(excluded.last_group, visitors.last_group),
+         device = COALESCE(excluded.device, visitors.device),
+         theme = COALESCE(excluded.theme, visitors.theme),
+         visits = visitors.visits + 1`
+    ).bind(vid, nowIso, today, nowIso, today, group, device, theme),
+    env.DB.prepare(
+      `INSERT INTO daily_visitors (day, vid, hits)
+       VALUES (?, ?, 1)
+       ON CONFLICT(day, vid) DO UPDATE SET hits = daily_visitors.hits + 1`
+    ).bind(today, vid),
+    env.DB.prepare(
+      `INSERT INTO daily_routes (day, route, hits)
+       VALUES (?, ?, 1)
+       ON CONFLICT(day, route) DO UPDATE SET hits = daily_routes.hits + 1`
+    ).bind(today, route),
+  ]);
+
+  return json({ ok: true });
+}
+
+async function handleAdminStats(request, env) {
+  if (request.method !== 'POST') {
+    return json({ error: 'Используйте POST' }, 405);
+  }
+
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    /* allow bearer header fallback */
+  }
+  const auth = request.headers.get('authorization') || '';
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const password = typeof body?.password === 'string' && body.password ? body.password : bearer;
+
+  if (!(await verifyAdminPassword(password, env))) {
+    return json({ error: 'Неверный пароль' }, 401);
+  }
+
+  if (!env?.DB) {
+    return json({ error: 'База статистики D1 не подключена' }, 503);
+  }
+
+  const today = collegeNowParts().date;
+  const onlineSince = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const weekStart = addDays(today, -6);
+  const monthStart = addDays(today, -29);
+  const chartStart = addDays(today, -13);
+
+  const [
+    totalRow,
+    todayRow,
+    newTodayRow,
+    onlineRow,
+    weekRow,
+    monthRow,
+    dailyRes,
+    groupsRes,
+    routesRes,
+    devicesRes,
+    themesRes,
+  ] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS c FROM visitors').first(),
+    env.DB.prepare('SELECT COUNT(*) AS u, COALESCE(SUM(hits), 0) AS h FROM daily_visitors WHERE day = ?')
+      .bind(today)
+      .first(),
+    env.DB.prepare('SELECT COUNT(*) AS c FROM visitors WHERE first_date = ?').bind(today).first(),
+    env.DB.prepare('SELECT COUNT(*) AS c FROM visitors WHERE last_seen >= ?').bind(onlineSince).first(),
+    env.DB.prepare('SELECT COUNT(DISTINCT vid) AS c FROM daily_visitors WHERE day >= ?')
+      .bind(weekStart)
+      .first(),
+    env.DB.prepare('SELECT COUNT(DISTINCT vid) AS c FROM daily_visitors WHERE day >= ?')
+      .bind(monthStart)
+      .first(),
+    env.DB.prepare(
+      'SELECT day, COUNT(*) AS u, SUM(hits) AS h FROM daily_visitors WHERE day >= ? GROUP BY day ORDER BY day ASC'
+    )
+      .bind(chartStart)
+      .all(),
+    env.DB.prepare(
+      "SELECT last_group AS name, COUNT(*) AS count FROM visitors WHERE last_group IS NOT NULL AND last_group != '' GROUP BY last_group ORDER BY count DESC LIMIT 8"
+    ).all(),
+    env.DB.prepare(
+      'SELECT route, SUM(hits) AS hits FROM daily_routes WHERE day >= ? GROUP BY route ORDER BY hits DESC'
+    )
+      .bind(monthStart)
+      .all(),
+    env.DB.prepare(
+      "SELECT device, COUNT(*) AS count FROM visitors WHERE device IN ('mobile', 'desktop') GROUP BY device"
+    ).all(),
+    env.DB.prepare(
+      "SELECT theme, COUNT(*) AS count FROM visitors WHERE theme IN ('dark', 'light') GROUP BY theme"
+    ).all(),
+  ]);
+
+  const dailyMap = new Map();
+  for (const row of dailyRes?.results || []) {
+    dailyMap.set(row.day, { unique: Number(row.u) || 0, hits: Number(row.h) || 0 });
+  }
+  const dailySeries = [];
+  for (let i = 13; i >= 0; i--) {
+    const day = addDays(today, -i);
+    const val = dailyMap.get(day) || { unique: 0, hits: 0 };
+    dailySeries.push({ day, unique: val.unique, hits: val.hits });
+  }
+
+  const devices = { mobile: 0, desktop: 0 };
+  for (const row of devicesRes?.results || []) {
+    if (row.device === 'mobile' || row.device === 'desktop') {
+      devices[row.device] = Number(row.count) || 0;
+    }
+  }
+
+  const themes = { dark: 0, light: 0 };
+  for (const row of themesRes?.results || []) {
+    if (row.theme === 'dark' || row.theme === 'light') {
+      themes[row.theme] = Number(row.count) || 0;
+    }
+  }
+
+  const todayUnique = Number(todayRow?.u) || 0;
+  const newToday = Number(newTodayRow?.c) || 0;
+
+  return json({
+    totalUnique: Number(totalRow?.c) || 0,
+    todayUnique,
+    todayHits: Number(todayRow?.h) || 0,
+    newToday,
+    returningToday: Math.max(0, todayUnique - newToday),
+    onlineNow: Number(onlineRow?.c) || 0,
+    weekUnique: Number(weekRow?.c) || 0,
+    monthUnique: Number(monthRow?.c) || 0,
+    dailySeries,
+    topGroups: (groupsRes?.results || []).map((r) => ({
+      name: r.name,
+      count: Number(r.count) || 0,
+    })),
+    routes: (routesRes?.results || []).map((r) => ({
+      route: r.route,
+      hits: Number(r.hits) || 0,
+    })),
+    devices,
+    themes,
+    storage: 'cloudflare-d1',
+    updatedAt: new Date().toISOString(),
+  });
 }
 

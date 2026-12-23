@@ -2631,6 +2631,234 @@ export function attendanceView(state) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Админ-панель и статистика                                           */
+/* ------------------------------------------------------------------ */
+
+const ROUTE_LABELS = {
+  schedule: 'Расписание',
+  teachers: 'Преподаватели',
+  teacher: 'Расписание преподавателя',
+  map: 'Карта этажей',
+  buildings: 'Выбор здания',
+  session: 'Сессия',
+  attendance: 'Пропуски',
+  welcome: 'Выбор группы',
+};
+
+export function adminLoginModalHTML({ error = '', loading = false } = {}) {
+  return `
+    <div class="modal" data-modal="admin-login">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel admin-login" role="dialog" aria-modal="true" aria-labelledby="admin-login-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="admin-login__head">
+          <div class="promo-modal__badge" aria-hidden="true">${icon('sparkle')}</div>
+          <div>
+            <div class="promo-modal__eyebrow">Служебный вход</div>
+            <h2 class="admin-login__title" id="admin-login-title">Админ-панель</h2>
+          </div>
+        </div>
+        <form id="admin-login-form" class="admin-login__form" novalidate>
+          <label class="att-field__label" for="admin-password">Пароль администратора</label>
+          <input
+            class="att-input"
+            type="password"
+            id="admin-password"
+            autocomplete="current-password"
+            placeholder="Введите пароль"
+            required
+          />
+          ${error ? `<p class="admin-login__error" role="alert">${e(error)}</p>` : ''}
+          <button class="btn btn--primary admin-login__submit" type="submit" ${loading ? 'disabled' : ''}>
+            ${loading ? 'Проверяем…' : 'Войти'}
+          </button>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+export function adminPanelModalHTML(stats, { loading = false } = {}) {
+  const s = stats || {};
+  const series = Array.isArray(s.dailySeries) ? s.dailySeries : [];
+  const maxUnique = Math.max(1, ...series.map((d) => Number(d.unique) || 0));
+
+  const topGroups = Array.isArray(s.topGroups) ? s.topGroups : [];
+  const maxGroupCount = Math.max(1, ...topGroups.map((g) => Number(g.count) || 0));
+
+  const routes = Array.isArray(s.routes) ? s.routes : [];
+  const maxRouteHits = Math.max(1, ...routes.map((r) => Number(r.hits) || 0));
+
+  const mobileCount = Number(s.devices?.mobile) || 0;
+  const desktopCount = Number(s.devices?.desktop) || 0;
+  const deviceTotal = Math.max(1, mobileCount + desktopCount);
+
+  const darkCount = Number(s.themes?.dark) || 0;
+  const lightCount = Number(s.themes?.light) || 0;
+  const themeTotal = Math.max(1, darkCount + lightCount);
+
+  const storageLabel = s.storage === 'cloudflare-d1' ? 'Cloudflare D1' : 'Локальный файл';
+  const updated = s.updatedAt ? formatUpdated(s.updatedAt) : '—';
+
+  return `
+    <div class="modal" data-modal="admin-panel">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-panel-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="admin-head">
+          <div>
+            <div class="admin-head__eyebrow">
+              <span>Статистика сайта</span>
+              <span class="admin-badge">${e(storageLabel)}</span>
+            </div>
+            <h2 class="admin-head__title" id="admin-panel-title">Админ-панель</h2>
+            <p class="admin-head__sub">Обновлено: ${e(updated)}</p>
+          </div>
+          <button class="btn btn--soft btn--sm admin-refresh" type="button" data-admin-refresh ${loading ? 'disabled' : ''}>
+            ${icon('refresh', 'icon--sm')}
+            <span>${loading ? 'Обновляем…' : 'Обновить'}</span>
+          </button>
+        </div>
+
+        <div class="admin-kpis">
+          <div class="admin-kpi">
+            <span class="admin-kpi__label">За всё время</span>
+            <strong class="admin-kpi__val">${Number(s.totalUnique) || 0}</strong>
+            <span class="admin-kpi__hint">уникальных</span>
+          </div>
+          <div class="admin-kpi">
+            <span class="admin-kpi__label">Сегодня</span>
+            <strong class="admin-kpi__val">${Number(s.todayUnique) || 0}</strong>
+            <span class="admin-kpi__hint">+${Number(s.newToday) || 0} новых</span>
+          </div>
+          <div class="admin-kpi admin-kpi--online">
+            <span class="admin-kpi__label">Онлайн (15 мин)</span>
+            <strong class="admin-kpi__val">${Number(s.onlineNow) || 0}</strong>
+            <span class="admin-kpi__hint">сейчас на сайте</span>
+          </div>
+          <div class="admin-kpi">
+            <span class="admin-kpi__label">За 7 дней</span>
+            <strong class="admin-kpi__val">${Number(s.weekUnique) || 0}</strong>
+            <span class="admin-kpi__hint">уникальных</span>
+          </div>
+          <div class="admin-kpi">
+            <span class="admin-kpi__label">За 30 дней</span>
+            <strong class="admin-kpi__val">${Number(s.monthUnique) || 0}</strong>
+            <span class="admin-kpi__hint">уникальных</span>
+          </div>
+          <div class="admin-kpi">
+            <span class="admin-kpi__label">Просмотров сегодня</span>
+            <strong class="admin-kpi__val">${Number(s.todayHits) || 0}</strong>
+            <span class="admin-kpi__hint">вернулись: ${Number(s.returningToday) || 0}</span>
+          </div>
+        </div>
+
+        <section class="admin-section">
+          <h3 class="admin-section__title">Активность за 14 дней</h3>
+          <div class="admin-chart" role="img" aria-label="График уникальных пользователей за последние 14 дней">
+            ${series
+              .map((item) => {
+                const u = Number(item.unique) || 0;
+                const h = Number(item.hits) || 0;
+                const pct = u > 0 ? Math.max(8, Math.round((u / maxUnique) * 100)) : 3;
+                const dayLabel = item.day ? Number(item.day.slice(8, 10)) : '';
+                return `
+                  <div class="admin-chart__col" title="${e(item.day)}: ${u} уник., ${h} просм.">
+                    <span class="admin-chart__num">${u > 0 ? u : ''}</span>
+                    <div class="admin-chart__track">
+                      <div class="admin-chart__bar ${u === 0 ? 'is-empty' : ''}" style="height:${pct}%"></div>
+                    </div>
+                    <span class="admin-chart__day">${dayLabel}</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </section>
+
+        <div class="admin-columns">
+          <section class="admin-section">
+            <h3 class="admin-section__title">Популярные группы</h3>
+            ${
+              topGroups.length
+                ? `<div class="admin-bar-list">
+                     ${topGroups
+                       .map((g) => {
+                         const pct = Math.max(4, Math.round((g.count / maxGroupCount) * 100));
+                         return `
+                           <div class="admin-bar-row">
+                             <div class="admin-bar-row__top">
+                               <strong>${e(g.name)}</strong>
+                               <span>${g.count}</span>
+                             </div>
+                             <div class="admin-bar-row__track"><span style="width:${pct}%"></span></div>
+                           </div>
+                         `;
+                       })
+                       .join('')}
+                   </div>`
+                : `<p class="admin-empty">Пока нет данных по группам</p>`
+            }
+          </section>
+
+          <div class="admin-stack">
+            <section class="admin-section">
+              <h3 class="admin-section__title">Разделы за 30 дней</h3>
+              ${
+                routes.length
+                  ? `<div class="admin-bar-list">
+                       ${routes
+                         .map((r) => {
+                           const pct = Math.max(4, Math.round((r.hits / maxRouteHits) * 100));
+                           const label = ROUTE_LABELS[r.route] || r.route;
+                           return `
+                             <div class="admin-bar-row">
+                               <div class="admin-bar-row__top">
+                                 <span>${e(label)}</span>
+                                 <strong>${r.hits}</strong>
+                               </div>
+                               <div class="admin-bar-row__track admin-bar-row__track--soft"><span style="width:${pct}%"></span></div>
+                             </div>
+                           `;
+                         })
+                         .join('')}
+                     </div>`
+                  : `<p class="admin-empty">Пока нет данных по разделам</p>`
+              }
+            </section>
+
+            <section class="admin-section admin-split">
+              <div>
+                <h3 class="admin-section__title">Устройства</h3>
+                <div class="admin-mini-stat">
+                  <span>Телефон</span>
+                  <strong>${mobileCount} (${Math.round((mobileCount / deviceTotal) * 100)}%)</strong>
+                </div>
+                <div class="admin-mini-stat">
+                  <span>Компьютер</span>
+                  <strong>${desktopCount} (${Math.round((desktopCount / deviceTotal) * 100)}%)</strong>
+                </div>
+              </div>
+              <div>
+                <h3 class="admin-section__title">Темы</h3>
+                <div class="admin-mini-stat">
+                  <span>Тёмная</span>
+                  <strong>${darkCount} (${Math.round((darkCount / themeTotal) * 100)}%)</strong>
+                </div>
+                <div class="admin-mini-stat">
+                  <span>Светлая</span>
+                  <strong>${lightCount} (${Math.round((lightCount / themeTotal) * 100)}%)</strong>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
 /* Футер                                                               */
 /* ------------------------------------------------------------------ */
 
