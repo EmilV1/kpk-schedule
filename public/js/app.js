@@ -20,8 +20,11 @@ import {
   filterTeachers,
   footerHTML,
   groupListHTML,
+  hasNoteContent,
   lessonNoteKey,
   mapView,
+  noteAttachmentsListHTML,
+  noteLightboxHTML,
   noteModalHTML,
   pickerModalHTML,
   scheduleView,
@@ -39,6 +42,15 @@ import {
   welcomeView,
   winterBallModalHTML,
 } from './views.js';
+
+import {
+  NOTE_MAX_FILES,
+  NOTE_MAX_FILE_SIZE,
+  deleteNoteFiles,
+  getNoteFile,
+  isImageType,
+  putNoteFile,
+} from './note-files.js';
 
 const CURRENT_WEEK_KEY = 'kpk:group';
 const FAVORITES_KEY = 'kpk:favorites';
@@ -109,6 +121,7 @@ const state = {
     activeItem: null,
   },
   activeNoteLesson: null,
+  noteDraft: null,
   noteSaving: false,
   activeUpdateSlides: null,
   mobileDay: null,
@@ -927,6 +940,20 @@ function openModal(html) {
   });
 }
 
+function revokeNotePreviewUrls(draft) {
+  if (!draft || !draft.previewUrls) return;
+  for (const url of Object.values(draft.previewUrls)) {
+    if (url) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  draft.previewUrls = {};
+}
+
 function closeModal() {
   const root = $('#modal-root');
   const activeModal = root ? root.querySelector('.modal') : null;
@@ -937,9 +964,11 @@ function closeModal() {
     state.activeUpdateSlides = null;
   }
   const hadModal = Boolean(activeModal);
+  revokeNotePreviewUrls(state.noteDraft);
   if (root) root.innerHTML = '';
   document.body.style.overflow = '';
   state.activeNoteLesson = null;
+  state.noteDraft = null;
   state.noteSaving = false;
   state.session.activeItem = null;
   if (hadModal && lastFocused && document.contains(lastFocused)) {
@@ -1002,6 +1031,143 @@ async function findNextSubjectLesson(sourceLesson) {
   return null;
 }
 
+function draftFilesList(draft) {
+  if (!draft) return [];
+  return [...draft.existing, ...draft.pending.map((item) => item.meta)];
+}
+
+function refreshNoteFilesUI() {
+  const listEl = $('#note-files-list');
+  if (!listEl || !state.noteDraft) return;
+  listEl.innerHTML = noteAttachmentsListHTML(draftFilesList(state.noteDraft), state.noteDraft.previewUrls);
+}
+
+function generateNoteFileId() {
+  return `nf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function handleNoteFilesSelected(fileList) {
+  if (!state.noteDraft || !fileList || !fileList.length) return;
+  const draft = state.noteDraft;
+  const files = Array.from(fileList);
+  let added = 0;
+
+  for (const file of files) {
+    if (draft.existing.length + draft.pending.length >= NOTE_MAX_FILES) {
+      showToast(`Можно прикрепить не более ${NOTE_MAX_FILES} файлов`, 'error');
+      break;
+    }
+    if (file.size > NOTE_MAX_FILE_SIZE) {
+      showToast(`Файл «${file.name}» больше 15 МБ`, 'error');
+      continue;
+    }
+    const id = generateNoteFileId();
+    const meta = {
+      id,
+      name: file.name || 'Файл',
+      type: file.type || '',
+      size: file.size || 0,
+    };
+    if (isImageType(meta.type, meta.name)) {
+      draft.previewUrls[id] = URL.createObjectURL(file);
+    }
+    draft.pending.push({ id, meta, blob: file });
+    added++;
+  }
+
+  const input = $('#note-file-input');
+  if (input) input.value = '';
+  if (added) refreshNoteFilesUI();
+}
+
+function removeNoteDraftFile(fileId) {
+  const draft = state.noteDraft;
+  if (!draft || !fileId) return;
+
+  const pendingIdx = draft.pending.findIndex((item) => item.id === fileId);
+  if (pendingIdx >= 0) {
+    draft.pending.splice(pendingIdx, 1);
+    if (draft.previewUrls[fileId]) {
+      URL.revokeObjectURL(draft.previewUrls[fileId]);
+      delete draft.previewUrls[fileId];
+    }
+    refreshNoteFilesUI();
+    return;
+  }
+
+  const existingIdx = draft.existing.findIndex((item) => item.id === fileId);
+  if (existingIdx >= 0) {
+    draft.existing.splice(existingIdx, 1);
+    if (!draft.removedIds.includes(fileId)) draft.removedIds.push(fileId);
+    if (draft.previewUrls[fileId]) {
+      URL.revokeObjectURL(draft.previewUrls[fileId]);
+      delete draft.previewUrls[fileId];
+    }
+    refreshNoteFilesUI();
+  }
+}
+
+async function resolveDraftFileBlob(fileId) {
+  const draft = state.noteDraft;
+  if (!draft || !fileId) return null;
+  const pending = draft.pending.find((item) => item.id === fileId);
+  if (pending) return { blob: pending.blob, meta: pending.meta };
+  const existing = draft.existing.find((item) => item.id === fileId);
+  if (existing) {
+    const blob = await getNoteFile(fileId);
+    return blob ? { blob, meta: existing } : null;
+  }
+  return null;
+}
+
+async function viewNoteFile(fileId) {
+  const draft = state.noteDraft;
+  const root = $('#modal-root');
+  if (!draft || !root || !fileId) return;
+
+  const meta = draftFilesList(draft).find((item) => item.id === fileId);
+  if (!meta) return;
+
+  let url = draft.previewUrls[fileId];
+  if (!url) {
+    const found = await resolveDraftFileBlob(fileId);
+    if (!found) {
+      showToast('Файл не найден в хранилище', 'error');
+      return;
+    }
+    url = URL.createObjectURL(found.blob);
+    if (state.noteDraft !== draft) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    draft.previewUrls[fileId] = url;
+  }
+
+  closeNoteLightbox();
+  root.insertAdjacentHTML('beforeend', noteLightboxHTML({ url, name: meta.name, id: fileId }));
+}
+
+function closeNoteLightbox() {
+  const box = $('.note-lightbox');
+  if (box) box.remove();
+}
+
+async function downloadNoteFile(fileId) {
+  const found = await resolveDraftFileBlob(fileId);
+  if (!found) {
+    showToast('Не удалось загрузить файл', 'error');
+    return;
+  }
+  const url = URL.createObjectURL(found.blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = found.meta.name || 'file';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function openNoteModal(lessonId) {
   if (!state.group || !state.schedule) return;
   const lesson = (state.schedule.lessons || []).find((item) => String(item.id) === String(lessonId));
@@ -1012,9 +1178,26 @@ function openNoteModal(lessonId) {
   const nextDateLabel = nextInWeek
     ? `${weekdayShort(nextInWeek.date, true)}, ${formatDateFull(nextInWeek.date)}`
     : '';
+  const existingFiles = Array.isArray(note?.files) ? note.files.map((f) => ({ ...f })) : [];
+  const draft = { existing: existingFiles, pending: [], removedIds: [], previewUrls: {} };
+
   state.activeNoteLesson = lesson;
+  state.noteDraft = draft;
   state.noteSaving = false;
-  openModal(noteModalHTML({ lesson, note, nextDateLabel }));
+  openModal(noteModalHTML({ lesson, note, nextDateLabel, files: existingFiles, previewUrls: draft.previewUrls }));
+
+  const imageFiles = existingFiles.filter((file) => isImageType(file.type, file.name));
+  if (imageFiles.length) {
+    Promise.all(
+      imageFiles.map(async (file) => {
+        const blob = await getNoteFile(file.id);
+        if (!blob || state.noteDraft !== draft || !draft.existing.some((it) => it.id === file.id)) return;
+        draft.previewUrls[file.id] = URL.createObjectURL(blob);
+      })
+    ).then(() => {
+      if (state.noteDraft === draft) refreshNoteFilesUI();
+    });
+  }
 }
 
 async function saveLessonNote(targetMode) {
@@ -1022,64 +1205,88 @@ async function saveLessonNote(targetMode) {
   const textarea = $('#note-text');
   const text = (textarea?.value || '').trim();
   const important = Boolean($('#note-important')?.checked);
+  const draft = state.noteDraft || { existing: [], pending: [], removedIds: [], previewUrls: {} };
+  const keptExisting = draft.existing.map((f) => ({ ...f }));
+  const pendingItems = draft.pending.slice();
+  const finalFiles = [...keptExisting, ...pendingItems.map((item) => ({ ...item.meta }))];
 
-  if (!text) {
-    showToast('Введите текст заметки', 'error');
+  if (!text && !finalFiles.length) {
+    showToast('Введите текст заметки или прикрепите файл', 'error');
     textarea?.focus();
     return;
   }
 
   const lesson = state.activeNoteLesson;
   const currentKey = lessonNoteKey(state.group.id, lesson);
-  const isEdit = Boolean(state.notes[currentKey]?.text);
-
-  if (targetMode === 'current') {
-    state.notes[currentKey] = { text, important, updatedAt: Date.now() };
-    storage.set(NOTES_KEY, state.notes);
-    closeModal();
-    render();
-    showToast(isEdit ? 'Заметка сохранена' : 'Заметка добавлена на текущий урок');
-    return;
-  }
+  const isEdit = hasNoteContent(state.notes[currentKey]);
 
   state.noteSaving = true;
   const nextBtn = $('[data-note-save="next"]');
   const currentBtn = $('[data-note-save="current"]');
-  const originalLabel = nextBtn?.textContent || 'На следующий урок';
+  const originalNextLabel = nextBtn?.textContent || 'На следующий урок';
+  const originalCurrentLabel = currentBtn?.textContent || 'На текущий урок';
   if (nextBtn) {
     nextBtn.disabled = true;
-    nextBtn.textContent = 'Ищем урок…';
+    if (targetMode === 'next') nextBtn.textContent = 'Ищем урок…';
   }
-  if (currentBtn) currentBtn.disabled = true;
+  if (currentBtn) {
+    currentBtn.disabled = true;
+    if (targetMode === 'current' && pendingItems.length) currentBtn.textContent = 'Сохраняем…';
+  }
 
   try {
+    for (const item of pendingItems) {
+      await putNoteFile(item.id, item.blob);
+    }
+
+    if (targetMode === 'current') {
+      if (draft.removedIds.length) await deleteNoteFiles(draft.removedIds);
+      state.notes[currentKey] = {
+        text,
+        important,
+        files: finalFiles,
+        updatedAt: Date.now(),
+      };
+      storage.set(NOTES_KEY, state.notes);
+      closeModal();
+      render();
+      showToast(isEdit ? 'Заметка сохранена' : 'Заметка добавлена на текущий урок');
+      return;
+    }
+
     const nextLesson = await findNextSubjectLesson(lesson);
     if (!nextLesson) {
+      if (pendingItems.length) await deleteNoteFiles(pendingItems.map((item) => item.id));
       showToast('Следующий урок не найден — добавьте на текущий', 'error');
       return;
     }
     const nextKey = lessonNoteKey(state.group.id, nextLesson);
     const existing = state.notes[nextKey];
-    state.notes[nextKey] = existing?.text
-      ? {
-          text: `${existing.text}\n${text}`,
-          important: Boolean(existing.important || important),
-          updatedAt: Date.now(),
-        }
-      : { text, important, updatedAt: Date.now() };
+    const mergedText =
+      existing?.text && text ? `${existing.text}\n${text}` : existing?.text || text;
+    const mergedFiles = [...(Array.isArray(existing?.files) ? existing.files : []), ...finalFiles];
+    state.notes[nextKey] = {
+      text: mergedText,
+      important: Boolean(existing?.important || important),
+      files: mergedFiles,
+      updatedAt: Date.now(),
+    };
     storage.set(NOTES_KEY, state.notes);
     const dateLabel = `${weekdayShort(nextLesson.date, true)}, ${formatDateFull(nextLesson.date)}`;
     closeModal();
     render();
     showToast(`Добавлено на следующий урок (${dateLabel})`);
+  } catch (err) {
+    showToast(err?.message || 'Не удалось сохранить файлы', 'error');
   } finally {
     state.noteSaving = false;
     if (nextBtn && document.contains(nextBtn)) {
       nextBtn.disabled = false;
-      nextBtn.textContent = originalLabel;
+      nextBtn.textContent = originalNextLabel;
     }
     if (currentBtn && document.contains(currentBtn)) {
       currentBtn.disabled = false;
+      currentBtn.textContent = originalCurrentLabel;
     }
   }
 }
@@ -1087,7 +1294,10 @@ async function saveLessonNote(targetMode) {
 function deleteLessonNote() {
   if (!state.group || !state.activeNoteLesson) return;
   const key = lessonNoteKey(state.group.id, state.activeNoteLesson);
-  if (state.notes[key]) {
+  const existing = state.notes[key];
+  if (existing) {
+    const fileIds = (Array.isArray(existing.files) ? existing.files : []).map((f) => f.id);
+    if (fileIds.length) deleteNoteFiles(fileIds);
     delete state.notes[key];
     storage.set(NOTES_KEY, state.notes);
   }
@@ -1591,6 +1801,30 @@ async function autoRefresh() {
 function onDocumentClick(event) {
   const target = event.target;
 
+  const closeLightbox = target.closest('[data-close-lightbox]');
+  if (closeLightbox) {
+    closeNoteLightbox();
+    return;
+  }
+
+  const removeNoteFileBtn = target.closest('[data-note-file-remove]');
+  if (removeNoteFileBtn) {
+    removeNoteDraftFile(removeNoteFileBtn.dataset.noteFileRemove);
+    return;
+  }
+
+  const viewNoteFileBtn = target.closest('[data-note-file-view]');
+  if (viewNoteFileBtn) {
+    viewNoteFile(viewNoteFileBtn.dataset.noteFileView);
+    return;
+  }
+
+  const downloadNoteFileBtn = target.closest('[data-note-file-download]');
+  if (downloadNoteFileBtn) {
+    downloadNoteFile(downloadNoteFileBtn.dataset.noteFileDownload);
+    return;
+  }
+
   const closeButton = target.closest('[data-close-modal]');
   if (closeButton) {
     closeModal();
@@ -1886,11 +2120,17 @@ function onDocumentChange(event) {
     state.filters.department = target.value;
     state.filters.query = $('#teacher-search')?.value ?? state.filters.query;
     updateTeacherGrid();
+  } else if (target.id === 'note-file-input') {
+    handleNoteFilesSelected(target.files);
   }
 }
 
 function onDocumentKeydown(event) {
   if (event.key === 'Escape') {
+    if ($('.note-lightbox')) {
+      closeNoteLightbox();
+      return;
+    }
     if ($('.modal')) closeModal();
     return;
   }

@@ -31,6 +31,7 @@ import {
   yearOf,
 } from './time.js';
 import { FLOORS, getFloor } from './floorplans.js';
+import { formatFileSize, isImageType } from './note-files.js';
 
 const SPECIALTY_ORDER = ['ПНК', 'ДО', 'ФК', 'АФК', 'ИСиП', 'ТЭ', 'КП', 'ПДО'];
 
@@ -513,13 +514,99 @@ export function lessonNoteKey(groupId, lesson) {
   ].join('|');
 }
 
+export function hasNoteContent(note) {
+  return Boolean(note && (note.text || (Array.isArray(note.files) && note.files.length)));
+}
+
+function lessonNoteFilesChipsHTML(files) {
+  const list = Array.isArray(files) ? files : [];
+  if (!list.length) return '';
+  const visible = list.slice(0, 2);
+  const rest = list.length - visible.length;
+  return `
+    <span class="lesson-note__files">
+      ${visible
+        .map(
+          (file) =>
+            `<span class="lesson-note__file-chip" title="${e(file.name)}">${icon(
+              isImageType(file.type, file.name) ? 'paperclip' : 'file',
+              'icon--sm'
+            )}<span>${e(file.name)}</span></span>`
+        )
+        .join('')}
+      ${rest > 0 ? `<span class="lesson-note__file-chip lesson-note__file-chip--more">+${rest}</span>` : ''}
+    </span>
+  `;
+}
+
+export function noteAttachmentsListHTML(files = [], previewUrls = {}) {
+  const list = Array.isArray(files) ? files : [];
+  if (!list.length) return '';
+  return list
+    .map((file) => {
+      const id = String(file.id || '');
+      const name = String(file.name || 'Файл');
+      const size = formatFileSize(file.size);
+      const isImg = isImageType(file.type, name);
+      const url = previewUrls && previewUrls[id];
+      const leading = isImg
+        ? `<button class="note-file__thumb" type="button" data-note-file-view="${e(id)}" title="Открыть фото">
+             ${url ? `<img src="${e(url)}" alt="${e(name)}" />` : icon('file', 'icon--sm')}
+           </button>`
+        : `<span class="note-file__icon" aria-hidden="true">${icon('file', 'icon--sm')}</span>`;
+      const metaInner = isImg
+        ? `<button class="note-file__name-btn" type="button" data-note-file-view="${e(id)}" title="Открыть фото">${e(name)}</button>`
+        : `<span class="note-file__name" title="${e(name)}">${e(name)}</span>`;
+      return `
+        <div class="note-file" data-note-file-id="${e(id)}">
+          ${leading}
+          <div class="note-file__meta">
+            ${metaInner}
+            <span class="note-file__size">${e(size)}</span>
+          </div>
+          <div class="note-file__actions">
+            <button class="note-file__btn" type="button" data-note-file-download="${e(id)}" aria-label="Скачать ${e(name)}" title="Скачать">
+              ${icon('download', 'icon--sm')}
+            </button>
+            <button class="note-file__btn note-file__btn--danger" type="button" data-note-file-remove="${e(id)}" aria-label="Удалить ${e(name)}" title="Удалить">
+              ${icon('x', 'icon--sm')}
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+export function noteLightboxHTML({ url, name, id } = {}) {
+  return `
+    <div class="note-lightbox" role="dialog" aria-modal="true" aria-label="${e(name || 'Фото')}">
+      <div class="note-lightbox__backdrop" data-close-lightbox></div>
+      <div class="note-lightbox__bar">
+        <span class="note-lightbox__name" title="${e(name || '')}">${e(name || 'Фото')}</span>
+        <div class="note-lightbox__actions">
+          ${
+            id
+              ? `<button class="btn btn--ghost btn--sm note-lightbox__btn" type="button" data-note-file-download="${e(id)}">${icon('download', 'icon--sm')}<span>Скачать</span></button>`
+              : ''
+          }
+          <button class="note-file__btn note-lightbox__close" type="button" data-close-lightbox aria-label="Закрыть просмотр">${icon('x')}</button>
+        </div>
+      </div>
+      <div class="note-lightbox__stage" data-close-lightbox>
+        <img src="${e(url || '')}" alt="${e(name || 'Фото')}" />
+      </div>
+    </div>
+  `;
+}
+
 function lessonNoteSlotHTML(lesson, { mode = 'group', groupId = null, notes = null } = {}) {
   if (mode !== 'group' || !groupId) return '';
   const key = lessonNoteKey(groupId, lesson);
   const note = notes && notes[key];
   const lessonId = String(lesson.id);
 
-  if (note && note.text) {
+  if (hasNoteContent(note)) {
     const important = Boolean(note.important);
     return `
       <button
@@ -530,7 +617,10 @@ function lessonNoteSlotHTML(lesson, { mode = 'group', groupId = null, notes = nu
       >
         ${important ? '<span class="lesson-note__badge">важно</span>' : ''}
         <span class="lesson-note__body">
-          <span class="lesson-note__text">${e(note.text)}</span>
+          <span class="lesson-note__content">
+            ${note.text ? `<span class="lesson-note__text">${e(note.text)}</span>` : ''}
+            ${lessonNoteFilesChipsHTML(note.files)}
+          </span>
           <span class="lesson-note__action" aria-hidden="true">${icon('edit', 'icon--sm')}</span>
         </span>
       </button>
@@ -550,9 +640,9 @@ function lessonNoteSlotHTML(lesson, { mode = 'group', groupId = null, notes = nu
   `;
 }
 
-export function noteModalHTML({ lesson, note = null, nextDateLabel = '' } = {}) {
+export function noteModalHTML({ lesson, note = null, nextDateLabel = '', files = [], previewUrls = {} } = {}) {
   if (!lesson) return '';
-  const isEdit = Boolean(note && note.text);
+  const isEdit = hasNoteContent(note);
   const subject = subjectOf(lesson);
   const time =
     lesson.startTime && lesson.endTime
@@ -560,8 +650,9 @@ export function noteModalHTML({ lesson, note = null, nextDateLabel = '' } = {}) 
       : `${formatTime(lessonStart(lesson))}–${formatTime(lessonEnd(lesson))}`;
   const dateText = lesson.date ? `${weekdayShort(lesson.date, true)}, ${formatDateFull(lesson.date)}` : '';
   const meta = [dateText, time].filter(Boolean).join(' · ');
-  const text = isEdit ? note.text : '';
+  const text = isEdit ? note.text || '' : '';
   const important = Boolean(isEdit && note.important);
+  const fileList = Array.isArray(files) ? files : isEdit && Array.isArray(note.files) ? note.files : [];
 
   return `
     <div class="modal" data-modal="lesson-note">
@@ -583,6 +674,16 @@ export function noteModalHTML({ lesson, note = null, nextDateLabel = '' } = {}) 
             maxlength="500"
             placeholder="Например, выполнить практику №1"
           >${e(text)}</textarea>
+        </div>
+
+        <div class="note-files">
+          <label class="note-upload" for="note-file-input">
+            ${icon('paperclip', 'icon--sm')}
+            <span class="note-upload__text">Прикрепить фото или файл</span>
+            <span class="note-upload__hint">до 5 файлов, до 15 МБ</span>
+            <input id="note-file-input" type="file" multiple hidden />
+          </label>
+          <div id="note-files-list" class="note-files__list">${noteAttachmentsListHTML(fileList, previewUrls)}</div>
         </div>
 
         <label class="note-switch" for="note-important">
@@ -1746,6 +1847,14 @@ export const UPDATE_SLIDES = [
     text: 'Отмечайте пропущенные уроки (1 ч = 1 урок, лимит 15 ч/мес) прямо из расписания или в новом разделе «Пропуски». Счётчик меняет цвет от зелёного до бордового, а справки, заявления и больничные не идут в лимит.',
     gif: '/images/attendance-demo.gif',
     alt: 'Демонстрация раздела Пропуски и больничных',
+  },
+  {
+    id: 'note-files',
+    icon: 'paperclip',
+    title: 'Фото и файлы в заметках к урокам',
+    text: 'Теперь к любому ДЗ или заметке можно прикрепить фото доски, конспект или документ (до 5 файлов по 15 МБ). Фотографии открываются на весь экран, файлы можно скачать — всё хранится только у вас на устройстве.',
+    gif: '/images/note-files-demo.gif',
+    alt: 'Демонстрация прикрепления фото и файлов к заметке',
   },
 ];
 
