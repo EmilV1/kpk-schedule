@@ -2739,9 +2739,9 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
               </div>
               <ol class="widget-steps">
                 <li><strong>Установите приложение Scriptable</strong> из App Store по кнопке выше (бесплатно).</li>
-                <li>Нажмите <strong>«Скопировать скрипт»</strong>, откройте Scriptable и нажмите <strong>«+»</strong> в правом верхнем углу.</li>
-                <li>Вставьте скопированный код, нажмите <strong>«Done»</strong> (Готово) — можно назвать скрипт «Расписание КПК».</li>
-                <li>Вернитесь на рабочий стол iPhone, зажмите экран → <strong>«+»</strong> → выберите <strong>Scriptable</strong> (средний размер) → зажмите виджет → <strong>«Изменить виджет»</strong> → в поле <em>Script</em> выберите созданный скрипт.</li>
+                <li>Нажмите <strong>«Скопировать скрипт»</strong>, откройте Scriptable и нажмите <strong>«+»</strong> снизу по центру экрана.</li>
+                <li>Вставьте скопированный код в редактор (скрипт сохраняется автоматически). По желанию нажмите на название сверху, чтобы переименовать его, например в «Расписание КПК», и вернитесь назад по стрелочке.</li>
+                <li>Перейдите на рабочий стол iPhone, зажмите пустое место → <strong>«Править» → «Добавить виджет»</strong> (или <strong>«+»</strong> вверху слева) → выберите <strong>Scriptable</strong> (средний размер) → <strong>«Добавить виджет»</strong> → нажмите на него (или зажмите → <strong>«Изменить виджет»</strong>) и в поле <em>Script</em> выберите созданный скрипт.</li>
               </ol>
               <p class="widget-note">
                 Подсказка: чтобы сменить группу потом, просто впишите её название (например, <code>${e(selectedGroup)}</code>) в поле <em>Parameter</em> в настройках виджета — пересоздавать скрипт не нужно.
@@ -2764,13 +2764,13 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
                 <div class="widget-downloads__links">
                   <a
                     class="btn btn--soft btn--sm"
-                    href="https://play.google.com/store/apps/details?id=com.anywidget.app"
+                    href="https://play.google.com/store/apps/details?id=com.webwidget.app"
                     target="_blank"
                     rel="noopener noreferrer"
                   >${icon('download', 'icon--sm')} AnyWidget</a>
                   <a
                     class="btn btn--soft btn--sm"
-                    href="https://play.google.com/store/apps/details?id=com.orbitknot.websitewidget"
+                    href="https://play.google.com/store/apps/details?id=com.websitewidget.app"
                     target="_blank"
                     rel="noopener noreferrer"
                   >${icon('download', 'icon--sm')} WebsiteWidget</a>
