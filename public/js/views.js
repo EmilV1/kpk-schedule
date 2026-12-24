@@ -2631,6 +2631,165 @@ export function attendanceView(state) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Виджет на экран телефона (iOS / Android)                            */
+/* ------------------------------------------------------------------ */
+
+export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', groups = [], origin = '' } = {}) {
+  const safeOrigin = String(origin || location.origin).replace(/\/+$/, '');
+  const selectedGroup = groupName || (groups[0]?.name || '921-ИСиП');
+  const isIos = os !== 'android';
+  const isLight = theme === 'light';
+  const widgetPageUrl = `${safeOrigin}/widget.html?group=${encodeURIComponent(selectedGroup)}&theme=${isLight ? 'light' : 'dark'}`;
+
+  return `
+    <div class="modal" data-modal="widget-setup">
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel widget-modal" role="dialog" aria-modal="true" aria-labelledby="widget-modal-title">
+        <button class="modal__close" type="button" data-close-modal aria-label="Закрыть">${icon('x')}</button>
+        <div class="promo-modal__head">
+          <div class="promo-modal__badge" aria-hidden="true">${icon('widget')}</div>
+          <span class="promo-modal__eyebrow">Виджет на рабочий стол</span>
+        </div>
+        <h2 class="promo-modal__title" id="widget-modal-title">Расписание на экране телефона</h2>
+        <p class="promo-modal__text">
+          Показывает текущий урок, кабинет, время до звонка с полосой прогресса и следующий предмет. Расписание и замены обновляются сами.
+        </p>
+
+        <div class="widget-controls">
+          <div class="widget-tabs" role="tablist" aria-label="Платформа">
+            <button
+              class="widget-tab ${isIos ? 'is-active' : ''}"
+              type="button"
+              role="tab"
+              aria-selected="${isIos}"
+              data-widget-os="ios"
+            >iPhone (iOS)</button>
+            <button
+              class="widget-tab ${!isIos ? 'is-active' : ''}"
+              type="button"
+              role="tab"
+              aria-selected="${!isIos}"
+              data-widget-os="android"
+            >Android</button>
+          </div>
+
+          <div class="widget-tabs widget-tabs--theme" role="tablist" aria-label="Тема виджета">
+            <button
+              class="widget-tab ${!isLight ? 'is-active' : ''}"
+              type="button"
+              role="tab"
+              aria-selected="${!isLight}"
+              data-widget-theme="dark"
+            >${icon('moon', 'icon--sm')}<span>Тёмная</span></button>
+            <button
+              class="widget-tab ${isLight ? 'is-active' : ''}"
+              type="button"
+              role="tab"
+              aria-selected="${isLight}"
+              data-widget-theme="light"
+            >${icon('sun', 'icon--sm')}<span>Светлая</span></button>
+          </div>
+        </div>
+
+        <div class="widget-group-row">
+          <label class="att-field__label" for="widget-group-select">Ваша группа</label>
+          <select id="widget-group-select" class="att-input widget-select">
+            ${(groups || [])
+              .map(
+                (g) =>
+                  `<option value="${e(g.name)}" ${g.name === selectedGroup ? 'selected' : ''}>${e(g.name)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+
+        <div class="widget-preview ${isLight ? 'is-light' : 'is-dark'}" aria-label="Предпросмотр виджета">
+          <div class="wp-top">
+            <span class="wp-day"><span class="wp-dot"></span>ПОНЕДЕЛЬНИК</span>
+            <span class="wp-time">08:50 – 09:35</span>
+          </div>
+          <div class="wp-main">
+            <span class="wp-subject">Информатика</span>
+            <span class="wp-cab">Кабинет 22</span>
+          </div>
+          <div class="wp-timer-row">
+            <span class="wp-lbl">До звонка</span>
+            <span class="wp-count">12 минут</span>
+          </div>
+          <div class="wp-track"><div class="wp-fill"></div></div>
+          <div class="wp-foot">
+            <span><strong>Далее</strong>&nbsp; Математика</span>
+            <span>09:40</span>
+          </div>
+        </div>
+
+        ${
+          isIos
+            ? `
+              <div class="widget-actions">
+                <button class="btn btn--primary" type="button" data-widget-copy-script>
+                  ${icon('copy', 'icon--sm')}<span>Скопировать скрипт</span>
+                </button>
+                <a
+                  class="btn btn--ghost"
+                  href="https://apps.apple.com/app/scriptable/id1405459188"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >${icon('download', 'icon--sm')}<span>Scriptable (App Store)</span></a>
+              </div>
+              <ol class="widget-steps">
+                <li><strong>Установите приложение Scriptable</strong> из App Store по кнопке выше (бесплатно).</li>
+                <li>Нажмите <strong>«Скопировать скрипт»</strong>, откройте Scriptable и нажмите <strong>«+»</strong> в правом верхнем углу.</li>
+                <li>Вставьте скопированный код, нажмите <strong>«Done»</strong> (Готово) — можно назвать скрипт «Расписание КПК».</li>
+                <li>Вернитесь на рабочий стол iPhone, зажмите экран → <strong>«+»</strong> → выберите <strong>Scriptable</strong> (средний размер) → зажмите виджет → <strong>«Изменить виджет»</strong> → в поле <em>Script</em> выберите созданный скрипт.</li>
+              </ol>
+              <p class="widget-note">
+                Подсказка: чтобы сменить группу потом, просто впишите её название (например, <code>${e(selectedGroup)}</code>) в поле <em>Parameter</em> в настройках виджета — пересоздавать скрипт не нужно.
+              </p>
+            `
+            : `
+              <div class="widget-actions">
+                <button class="btn btn--primary" type="button" data-widget-copy-url>
+                  ${icon('copy', 'icon--sm')}<span>Скопировать ссылку</span>
+                </button>
+                <a
+                  class="btn btn--ghost"
+                  href="${e(widgetPageUrl)}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >${icon('external', 'icon--sm')}<span>Предпросмотр</span></a>
+              </div>
+              <div class="widget-downloads">
+                <span class="widget-downloads__label">Приложения из Google Play:</span>
+                <div class="widget-downloads__links">
+                  <a
+                    class="btn btn--soft btn--sm"
+                    href="https://play.google.com/store/apps/details?id=com.anywidget.app"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >${icon('download', 'icon--sm')} AnyWidget</a>
+                  <a
+                    class="btn btn--soft btn--sm"
+                    href="https://play.google.com/store/apps/details?id=com.orbitknot.websitewidget"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >${icon('download', 'icon--sm')} WebsiteWidget</a>
+                </div>
+              </div>
+              <ol class="widget-steps">
+                <li><strong>Установите</strong> бесплатное приложение <strong>AnyWidget</strong> или <strong>WebsiteWidget</strong> из Google Play по ссылкам выше.</li>
+                <li>Нажмите <strong>«Скопировать ссылку»</strong> — в ней уже сохранены ваша группа (<code>${e(selectedGroup)}</code>) и выбранная тема.</li>
+                <li>Добавьте виджет приложения на рабочий стол Android и вставьте скопированную ссылку в настройки URL.</li>
+                <li>Укажите интервал автообновления (например, 10–15 минут) и сохраните — готово!</li>
+              </ol>
+            `
+        }
+      </div>
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
 /* Админ-панель и статистика                                           */
 /* ------------------------------------------------------------------ */
 

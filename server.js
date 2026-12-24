@@ -724,6 +724,230 @@ async function handleAdminStatsLocal(req, res) {
   });
 }
 
+const WIDGET_WEEKDAYS = [
+  'ВОСКРЕСЕНЬЕ',
+  'ПОНЕДЕЛЬНИК',
+  'ВТОРНИК',
+  'СРЕДА',
+  'ЧЕТВЕРГ',
+  'ПЯТНИЦА',
+  'СУББОТА',
+];
+
+function widgetTimeMin(value, fallback) {
+  if (typeof fallback === 'number' && Number.isFinite(fallback)) return fallback;
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+  return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+}
+
+function widgetMoscowIso(dateKey, totalMinutes) {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${dateKey}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+03:00`;
+}
+
+function widgetShortDateRu(dateKey) {
+  const dt = new Date(`${dateKey}T12:00:00Z`);
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+  })
+    .format(dt)
+    .replace('.', '');
+}
+
+async function handleWidgetLocal(req, res, url) {
+  res.setHeader('access-control-allow-origin', '*');
+  const query = (url.searchParams.get('group') || '').trim();
+  if (!query) return sendError(res, 400, 'Не указана группа');
+
+  let bootstrap;
+  try {
+    bootstrap = await readBootstrap();
+  } catch {
+    return sendError(res, 503, 'Данные не найдены');
+  }
+  const qLower = query.toLowerCase();
+  const group = (bootstrap.groups || []).find(
+    (g) => String(g.name || '').toLowerCase() === qLower || String(g.id) === query
+  );
+  if (!group) return sendError(res, 404, `Группа «${query}» не найдена`);
+
+  const now = moscowNow();
+  const today = now.date;
+  const nowMin = now.minutes;
+  const end = datePlusDays(today, 6);
+  const origin = `http://${req.headers.host || `127.0.0.1:${PORT}`}`;
+
+  let data;
+  try {
+    data = await getSchedule('group', group.id, today, end);
+  } catch {
+    return sendError(res, 502, 'Источник расписания недоступен');
+  }
+  const lessons = data.lessons || [];
+  const weekdayIdx = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const weekday = WIDGET_WEEKDAYS[weekdayIdx] || 'СЕГОДНЯ';
+  const siteUrl = `${origin}/#/group/${encodeURIComponent(group.name)}`;
+
+  const todayLessons = lessons
+    .filter((l) => l.date === today)
+    .slice()
+    .sort((a, b) => widgetTimeMin(a.startTime, a.startTimeMin) - widgetTimeMin(b.startTime, b.startTimeMin));
+
+  const formatNext = (lesson, dateLabel = '') =>
+    lesson
+      ? {
+          subject: lesson.subject?.name || 'Урок',
+          time: lesson.startTime || '',
+          cabinet: lesson.cabinet?.name || '',
+          dateLabel,
+        }
+      : null;
+
+  const findNextFutureLesson = () => {
+    const future = lessons
+      .filter((l) => l.date > today)
+      .slice()
+      .sort((a, b) => {
+        const cmp = String(a.date || '').localeCompare(String(b.date || ''));
+        if (cmp !== 0) return cmp;
+        return widgetTimeMin(a.startTime, a.startTimeMin) - widgetTimeMin(b.startTime, b.startTimeMin);
+      });
+    if (!future.length) return null;
+    const label = future[0].date === datePlusDays(today, 1) ? 'Завтра' : widgetShortDateRu(future[0].date);
+    return formatNext(future[0], label);
+  };
+
+  const slots = [];
+  for (const lesson of todayLessons) {
+    const start = widgetTimeMin(lesson.startTime, lesson.startTimeMin);
+    const endMin = widgetTimeMin(lesson.endTime, lesson.endTimeMin);
+    const last = slots[slots.length - 1];
+    if (last && last.start === start) {
+      last.end = Math.max(last.end, endMin);
+      last.items.push(lesson);
+    } else {
+      slots.push({ start, end: endMin, items: [lesson] });
+    }
+  }
+
+  const curIdx = slots.findIndex((s) => nowMin >= s.start && nowMin < s.end);
+  if (curIdx >= 0) {
+    const cur = slots[curIdx];
+    const primary = cur.items[0];
+    const nextSlot = slots[curIdx + 1];
+    const total = Math.max(1, cur.end - cur.start);
+    const progress = Math.max(3, Math.min(100, ((nowMin - cur.start) / total) * 100));
+    return sendJson(res, 200, {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'lesson',
+      status: 'Идёт урок',
+      timeRange: `${primary.startTime || ''} – ${primary.endTime || ''}`.trim(),
+      subject: primary.subject?.name || 'Урок',
+      cabinet: primary.cabinet?.name || '',
+      label: 'До звонка',
+      remainingMin: Math.max(1, cur.end - nowMin),
+      startIso: widgetMoscowIso(today, cur.start),
+      targetIso: widgetMoscowIso(today, cur.end),
+      progress: Math.round(progress),
+      next: nextSlot ? formatNext(nextSlot.items[0]) : findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  const upIdx = slots.findIndex((s) => s.start > nowMin);
+  if (upIdx > 0) {
+    const prev = slots[upIdx - 1];
+    const next = slots[upIdx];
+    const nextLesson = next.items[0];
+    const afterSlot = slots[upIdx + 1];
+    const total = Math.max(1, next.start - prev.end);
+    const progress = Math.max(3, Math.min(100, ((nowMin - prev.end) / total) * 100));
+    return sendJson(res, 200, {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'break',
+      status: 'Перемена',
+      timeRange: `${nextLesson.startTime || ''} – ${nextLesson.endTime || ''}`.trim(),
+      subject: nextLesson.subject?.name || 'Следующий урок',
+      cabinet: nextLesson.cabinet?.name || '',
+      label: 'До начала',
+      remainingMin: Math.max(1, next.start - nowMin),
+      startIso: widgetMoscowIso(today, prev.end),
+      targetIso: widgetMoscowIso(today, next.start),
+      progress: Math.round(progress),
+      next: afterSlot ? formatNext(afterSlot.items[0]) : findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  if (upIdx === 0) {
+    const first = slots[0];
+    const firstLesson = first.items[0];
+    const afterSlot = slots[1];
+    return sendJson(res, 200, {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'before',
+      status: 'Скоро начало',
+      timeRange: `${firstLesson.startTime || ''} – ${firstLesson.endTime || ''}`.trim(),
+      subject: firstLesson.subject?.name || 'Первый урок',
+      cabinet: firstLesson.cabinet?.name || '',
+      label: 'До начала',
+      remainingMin: Math.max(1, first.start - nowMin),
+      startIso: widgetMoscowIso(today, Math.max(0, first.start - 60)),
+      targetIso: widgetMoscowIso(today, first.start),
+      progress: Math.max(3, Math.min(98, ((60 - (first.start - nowMin)) / 60) * 100)),
+      next: afterSlot ? formatNext(afterSlot.items[0]) : findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  if (slots.length > 0) {
+    return sendJson(res, 200, {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'after',
+      status: 'Хорошего вечера!',
+      timeRange: '',
+      subject: 'Занятия закончились',
+      cabinet: '',
+      label: '',
+      remainingMin: null,
+      startIso: null,
+      targetIso: null,
+      progress: 100,
+      next: findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  return sendJson(res, 200, {
+    group: { id: group.id, name: group.name },
+    weekday,
+    state: 'none',
+    status: weekdayIdx === 0 || weekdayIdx === 6 ? 'Сегодня выходной' : 'Сегодня занятий нет',
+    timeRange: '',
+    subject: weekdayIdx === 0 || weekdayIdx === 6 ? 'Выходной' : 'Занятий нет',
+    cabinet: '',
+    label: '',
+    remainingMin: null,
+    startIso: null,
+    targetIso: null,
+    progress: 0,
+    next: findNextFutureLesson(),
+    siteUrl,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 async function handleApi(req, res, url) {
   const pathname = url.pathname;
 
@@ -781,6 +1005,10 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/admin/stats') {
     return await handleAdminStatsLocal(req, res);
+  }
+
+  if (pathname === '/api/widget') {
+    return await handleWidgetLocal(req, res, url);
   }
 
   if (pathname === '/api/schedule' || pathname === '/api/teacher-schedule') {    const kind = pathname === '/api/teacher-schedule' ? 'teacher' : 'group';

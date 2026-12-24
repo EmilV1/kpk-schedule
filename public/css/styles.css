@@ -510,6 +510,19 @@ img {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
 }
 
+.widget-btn {
+  margin-left: -12px;
+  color: var(--text-soft);
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.widget-btn:hover {
+  color: var(--accent);
+  background: var(--accent-softer);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+}
+
 /* ---------------------------------- Страница ------------------------------- */
 
 .app {
@@ -3815,6 +3828,338 @@ img {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
+/* ------------------------- Модалка виджета -------------------------------- */
+
+.modal__panel.widget-modal {
+  max-width: 540px;
+  padding: 26px;
+}
+
+.widget-controls {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.widget-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.widget-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.widget-tab:hover {
+  color: var(--text);
+}
+
+.widget-tab.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-xs);
+}
+
+.widget-group-row {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.widget-select {
+  max-width: 210px;
+  height: 38px;
+}
+
+.widget-preview {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border-radius: 22px;
+  border: 1px solid;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.widget-preview.is-dark {
+  background: linear-gradient(135deg, #121828 0%, #1b1f3a 100%);
+  border-color: #25314d;
+  color: #eef2fb;
+  --wp-soft: #c5cde0;
+  --wp-muted: #94a0b8;
+  --wp-accent: #7c7cff;
+  --wp-success: #34d399;
+  --wp-pill-bg: #1e2840;
+  --wp-pill-line: #2d3b5c;
+  --wp-track: #25314d;
+}
+
+.widget-preview.is-light {
+  background: linear-gradient(135deg, #ffffff 0%, #eef0fb 100%);
+  border-color: #e4e7f0;
+  color: #101426;
+  --wp-soft: #3b4256;
+  --wp-muted: #697089;
+  --wp-accent: #4f46e5;
+  --wp-success: #0f9f6e;
+  --wp-pill-bg: #ecedff;
+  --wp-pill-line: #d7d9fb;
+  --wp-track: #dde2f0;
+}
+
+.wp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wp-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  color: var(--wp-soft);
+}
+
+.wp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wp-success);
+  box-shadow: 0 0 8px var(--wp-success);
+}
+
+.wp-time {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--wp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wp-main {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wp-subject {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.wp-cab {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--wp-pill-bg);
+  border: 1px solid var(--wp-pill-line);
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--wp-soft);
+}
+
+.wp-timer-row {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+.wp-lbl {
+  color: var(--wp-muted);
+}
+
+.wp-count {
+  font-weight: 750;
+  color: var(--wp-success);
+}
+
+.wp-track {
+  margin-top: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--wp-track);
+}
+
+.wp-fill {
+  position: relative;
+  width: 72%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--wp-accent), var(--wp-success));
+}
+
+.wp-fill::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: var(--wp-success);
+  box-shadow: 0 0 8px var(--wp-success);
+}
+
+.wp-foot {
+  margin-top: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--wp-muted);
+}
+
+.wp-foot strong {
+  font-weight: 600;
+  color: var(--wp-soft);
+}
+
+.widget-actions {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.widget-actions .btn {
+  flex: 1 1 0;
+}
+
+.widget-downloads {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.widget-downloads__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.widget-downloads__links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.widget-steps {
+  margin: 14px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--text-soft);
+}
+
+.widget-steps strong {
+  color: var(--text);
+}
+
+.widget-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--accent-softer);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+.widget-note code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .topbar__inner {
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .nav {
+    margin-left: 0;
+    padding: 3px;
+  }
+
+  .nav__link {
+    padding: 6px 6px;
+  }
+
+  .winter-ball-btn,
+  .widget-btn {
+    margin-left: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  #theme-toggle {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal__panel.widget-modal {
+    max-width: none;
+    padding: 22px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .widget-actions {
+    flex-direction: column;
+  }
+
+  .widget-actions .btn {
+    width: 100%;
+    flex: none;
+  }
+}
+
 /* ----------------------------- Админ-панель ------------------------------- */
 
 .modal__panel.admin-login {
@@ -5058,6 +5403,12 @@ img {
   }
 
   .winter-ball-btn {
+    margin-left: -4px;
+    width: 38px;
+    height: 38px;
+  }
+
+  .widget-btn {
     margin-left: -4px;
     width: 38px;
     height: 38px;

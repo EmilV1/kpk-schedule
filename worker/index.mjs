@@ -58,6 +58,10 @@ export default {
         return await handleRooms(request, env, ctx);
       }
 
+      if (url.pathname === '/api/widget') {
+        return await handleWidget(request, env, ctx);
+      }
+
       if (url.pathname === '/api/analytics/hit') {
         return await handleAnalyticsHit(request, env);
       }
@@ -748,6 +752,291 @@ async function handleAdminStats(request, env) {
     themes,
     storage: 'cloudflare-d1',
     updatedAt: new Date().toISOString(),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Виджет для iOS (Scriptable) и Android (Web Widget)                  */
+/* ------------------------------------------------------------------ */
+
+const WIDGET_WEEKDAYS = [
+  'ВОСКРЕСЕНЬЕ',
+  'ПОНЕДЕЛЬНИК',
+  'ВТОРНИК',
+  'СРЕДА',
+  'ЧЕТВЕРГ',
+  'ПЯТНИЦА',
+  'СУББОТА',
+];
+
+function lessonTimeMin(value, fallback) {
+  if (typeof fallback === 'number' && Number.isFinite(fallback)) return fallback;
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+  return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+}
+
+function moscowIso(dateKey, totalMinutes) {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${dateKey}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+03:00`;
+}
+
+function shortDateRu(dateKey) {
+  const dt = new Date(`${dateKey}T12:00:00Z`);
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+  })
+    .format(dt)
+    .replace('.', '');
+}
+
+function buildWidgetPayload(group, lessons, now, origin) {
+  const today = now.date;
+  const nowMin = now.minutes;
+  const weekdayIdx = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const weekday = WIDGET_WEEKDAYS[weekdayIdx] || 'СЕГОДНЯ';
+  const siteUrl = `${origin}/#/group/${encodeURIComponent(group.name)}`;
+
+  const todayLessons = (lessons || [])
+    .filter((l) => l.date === today)
+    .slice()
+    .sort((a, b) => lessonTimeMin(a.startTime, a.startTimeMin) - lessonTimeMin(b.startTime, b.startTimeMin));
+
+  const formatNext = (lesson, dateLabel = '') =>
+    lesson
+      ? {
+          subject: lesson.subject?.name || 'Урок',
+          time: lesson.startTime || '',
+          cabinet: lesson.cabinet?.name || '',
+          dateLabel,
+        }
+      : null;
+
+  const findNextFutureLesson = () => {
+    const future = (lessons || [])
+      .filter((l) => l.date > today)
+      .slice()
+      .sort((a, b) => {
+        const cmp = String(a.date || '').localeCompare(String(b.date || ''));
+        if (cmp !== 0) return cmp;
+        return lessonTimeMin(a.startTime, a.startTimeMin) - lessonTimeMin(b.startTime, b.startTimeMin);
+      });
+    if (!future.length) return null;
+    const label = future[0].date === addDays(today, 1) ? 'Завтра' : shortDateRu(future[0].date);
+    return formatNext(future[0], label);
+  };
+
+  // Группируем одновременные уроки подгрупп в слоты
+  const slots = [];
+  for (const lesson of todayLessons) {
+    const start = lessonTimeMin(lesson.startTime, lesson.startTimeMin);
+    const end = lessonTimeMin(lesson.endTime, lesson.endTimeMin);
+    const last = slots[slots.length - 1];
+    if (last && last.start === start) {
+      last.end = Math.max(last.end, end);
+      last.items.push(lesson);
+    } else {
+      slots.push({ start, end, items: [lesson] });
+    }
+  }
+
+  const currentIdx = slots.findIndex((s) => nowMin >= s.start && nowMin < s.end);
+  if (currentIdx >= 0) {
+    const cur = slots[currentIdx];
+    const primary = cur.items[0];
+    const nextSlot = slots[currentIdx + 1];
+    const total = Math.max(1, cur.end - cur.start);
+    const progress = Math.max(3, Math.min(100, ((nowMin - cur.start) / total) * 100));
+    return {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'lesson',
+      status: 'Идёт урок',
+      timeRange: `${primary.startTime || ''} – ${primary.endTime || ''}`.trim(),
+      subject: primary.subject?.name || 'Урок',
+      cabinet: primary.cabinet?.name || '',
+      label: 'До звонка',
+      remainingMin: Math.max(1, cur.end - nowMin),
+      startIso: moscowIso(today, cur.start),
+      targetIso: moscowIso(today, cur.end),
+      progress: Math.round(progress),
+      next: nextSlot ? formatNext(nextSlot.items[0]) : findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  const upcomingIdx = slots.findIndex((s) => s.start > nowMin);
+  if (upcomingIdx > 0) {
+    // Перемена между уроками
+    const prev = slots[upcomingIdx - 1];
+    const next = slots[upcomingIdx];
+    const nextLesson = next.items[0];
+    const afterSlot = slots[upcomingIdx + 1];
+    const total = Math.max(1, next.start - prev.end);
+    const progress = Math.max(3, Math.min(100, ((nowMin - prev.end) / total) * 100));
+    return {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'break',
+      status: 'Перемена',
+      timeRange: `${nextLesson.startTime || ''} – ${nextLesson.endTime || ''}`.trim(),
+      subject: nextLesson.subject?.name || 'Следующий урок',
+      cabinet: nextLesson.cabinet?.name || '',
+      label: 'До начала',
+      remainingMin: Math.max(1, next.start - nowMin),
+      startIso: moscowIso(today, prev.end),
+      targetIso: moscowIso(today, next.start),
+      progress: Math.round(progress),
+      next: afterSlot ? formatNext(afterSlot.items[0]) : findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  if (upcomingIdx === 0) {
+    // До первого урока
+    const first = slots[0];
+    const firstLesson = first.items[0];
+    const afterSlot = slots[1];
+    return {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'before',
+      status: 'Скоро начало',
+      timeRange: `${firstLesson.startTime || ''} – ${firstLesson.endTime || ''}`.trim(),
+      subject: firstLesson.subject?.name || 'Первый урок',
+      cabinet: firstLesson.cabinet?.name || '',
+      label: 'До начала',
+      remainingMin: Math.max(1, first.start - nowMin),
+      startIso: moscowIso(today, Math.max(0, first.start - 60)),
+      targetIso: moscowIso(today, first.start),
+      progress: Math.max(3, Math.min(98, ((60 - (first.start - nowMin)) / 60) * 100)),
+      next: afterSlot ? formatNext(afterSlot.items[0]) : findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  if (slots.length > 0) {
+    return {
+      group: { id: group.id, name: group.name },
+      weekday,
+      state: 'after',
+      status: 'Хорошего вечера!',
+      timeRange: '',
+      subject: 'Занятия закончились',
+      cabinet: '',
+      label: '',
+      remainingMin: null,
+      startIso: null,
+      targetIso: null,
+      progress: 100,
+      next: findNextFutureLesson(),
+      siteUrl,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    group: { id: group.id, name: group.name },
+    weekday,
+    state: 'none',
+    status: weekdayIdx === 0 || weekdayIdx === 6 ? 'Сегодня выходной' : 'Сегодня занятий нет',
+    timeRange: '',
+    subject: weekdayIdx === 0 || weekdayIdx === 6 ? 'Выходной' : 'Занятий нет',
+    cabinet: '',
+    label: '',
+    remainingMin: null,
+    startIso: null,
+    targetIso: null,
+    progress: 0,
+    next: findNextFutureLesson(),
+    siteUrl,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function handleWidget(request, env, ctx) {
+  if (request.method !== 'GET') {
+    return json({ error: 'Метод не поддерживается' }, 405);
+  }
+  const url = new URL(request.url);
+  const query = (url.searchParams.get('group') || '').trim();
+  if (!query) {
+    return json({ error: 'Не указана группа' }, 400, { 'access-control-allow-origin': '*' });
+  }
+
+  const assetUrl = new URL('/data/bootstrap.json', request.url);
+  const asset = await env.ASSETS.fetch(
+    new Request(assetUrl.toString(), { headers: { accept: 'application/json' } })
+  );
+  if (!asset.ok) {
+    return json({ error: 'Данные не найдены' }, 503, { 'access-control-allow-origin': '*' });
+  }
+  const bootstrap = await asset.json();
+  const qLower = query.toLowerCase();
+  const group = (bootstrap.groups || []).find(
+    (g) => String(g.name || '').toLowerCase() === qLower || String(g.id) === query
+  );
+  if (!group) {
+    return json({ error: `Группа «${query}» не найдена` }, 404, {
+      'access-control-allow-origin': '*',
+    });
+  }
+
+  const now = collegeNowParts();
+  const start = now.date;
+  const end = addDays(start, 6);
+
+  const cache = caches.default;
+  const cacheKey = new Request(
+    `${url.origin}/api/schedule?id=${group.id}&start=${start}&end=${end}`,
+    { method: 'GET' }
+  );
+
+  let lessons = [];
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    try {
+      const data = await cached.json();
+      lessons = data.lessons || [];
+    } catch {
+      /* ignore */
+    }
+  } else {
+    const upstreamUrl =
+      `${API_ROOT}/groups/${group.id}/lessons` +
+      `?startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`;
+    const upstream = await fetch(upstreamUrl, {
+      headers: {
+        accept: 'application/json',
+        'accept-language': 'ru-RU,ru;q=0.9,en;q=0.8',
+        'user-agent': USER_AGENT,
+        referer: 'https://site.mstimetables.ru/',
+      },
+      cf: { cacheTtl: 60, cacheEverything: true },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!upstream.ok) {
+      return json({ error: 'Источник расписания недоступен' }, 502, {
+        'access-control-allow-origin': '*',
+      });
+    }
+    const data = await upstream.json();
+    lessons = data.lessons || [];
+    const cacheResp = json({ ...data, fetchedAt: new Date().toISOString() }, 200, {
+      'cache-control': `public, max-age=${CACHE_SECONDS}, s-maxage=${CACHE_SECONDS}`,
+    });
+    ctx.waitUntil(cache.put(cacheKey, cacheResp));
+  }
+
+  const payload = buildWidgetPayload(group, lessons, now, url.origin);
+  return json(payload, 200, {
+    'access-control-allow-origin': '*',
+    'cache-control': 'public, max-age=60',
   });
 }
 

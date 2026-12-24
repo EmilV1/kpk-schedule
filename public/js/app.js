@@ -42,8 +42,10 @@ import {
   UPDATE_SLIDES,
   updateModalHTML,
   welcomeView,
+  widgetModalHTML,
   winterBallModalHTML,
 } from './views.js';
+import { buildScriptableCode } from './widget-script.js';
 
 import {
   NOTE_MAX_FILES,
@@ -128,6 +130,7 @@ const state = {
   noteSaving: false,
   adminPassword: null,
   activeUpdateSlides: null,
+  widgetModal: { os: 'ios', theme: 'dark', groupName: '' },
   mobileDay: null,
   syncing: false,
   stale: false,
@@ -1347,6 +1350,36 @@ function openWinterBallModal() {
   openModal(winterBallModalHTML());
 }
 
+function openWidgetModal() {
+  const isAndroid = /android/i.test(navigator.userAgent || '');
+  state.widgetModal = {
+    os: isAndroid ? 'android' : 'ios',
+    theme: currentTheme(),
+    groupName: state.group?.name || state.groups[0]?.name || '921-ИСиП',
+  };
+  renderWidgetModal();
+}
+
+function renderWidgetModal() {
+  openModal(
+    widgetModalHTML({
+      ...state.widgetModal,
+      groups: state.groups,
+      origin: location.origin,
+    })
+  );
+}
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(
+      () => true,
+      () => fallbackCopy(text)
+    );
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
 function getSeenUpdateIds() {
   const saved = storage.get(SEEN_UPDATES_KEY, []);
   const set = new Set(Array.isArray(saved) ? saved : []);
@@ -2192,6 +2225,48 @@ function onDocumentClick(event) {
     return;
   }
 
+  const openWidgetButton = target.closest('[data-open-widget]');
+  if (openWidgetButton) {
+    openWidgetModal();
+    return;
+  }
+
+  const widgetOsBtn = target.closest('[data-widget-os]');
+  if (widgetOsBtn) {
+    state.widgetModal.os = widgetOsBtn.dataset.widgetOs === 'android' ? 'android' : 'ios';
+    renderWidgetModal();
+    return;
+  }
+
+  const widgetThemeBtn = target.closest('[data-widget-theme]');
+  if (widgetThemeBtn) {
+    state.widgetModal.theme = widgetThemeBtn.dataset.widgetTheme === 'light' ? 'light' : 'dark';
+    renderWidgetModal();
+    return;
+  }
+
+  const copyScriptBtn = target.closest('[data-widget-copy-script]');
+  if (copyScriptBtn) {
+    const code = buildScriptableCode({
+      origin: location.origin,
+      groupName: state.widgetModal.groupName,
+      theme: state.widgetModal.theme,
+    });
+    copyText(code).then((ok) =>
+      showToast(ok ? 'Скрипт для Scriptable скопирован' : 'Не удалось скопировать скрипт', ok ? 'info' : 'error')
+    );
+    return;
+  }
+
+  const copyWidgetUrlBtn = target.closest('[data-widget-copy-url]');
+  if (copyWidgetUrlBtn) {
+    const url = `${location.origin}/widget.html?group=${encodeURIComponent(state.widgetModal.groupName)}&theme=${state.widgetModal.theme}`;
+    copyText(url).then((ok) =>
+      showToast(ok ? 'Ссылка на виджет скопирована' : 'Не удалось скопировать ссылку', ok ? 'info' : 'error')
+    );
+    return;
+  }
+
   if (target.closest('#group-pill')) {
     openPicker();
     return;
@@ -2222,6 +2297,9 @@ function onDocumentChange(event) {
     updateTeacherGrid();
   } else if (target.id === 'note-file-input') {
     handleNoteFilesSelected(target.files);
+  } else if (target.id === 'widget-group-select') {
+    state.widgetModal.groupName = target.value;
+    renderWidgetModal();
   }
 }
 
