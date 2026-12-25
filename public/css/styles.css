@@ -3875,6 +3875,7 @@ img {
 .widget-tabs {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 3px;
   padding: 4px;
   border-radius: 12px;
@@ -3885,14 +3886,14 @@ img {
 .widget-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 9px;
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 650;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
@@ -3953,6 +3954,26 @@ img {
   --wp-pill-bg: #ecedff;
   --wp-pill-line: #d7d9fb;
   --wp-track: #dde2f0;
+}
+
+.widget-preview.is-glass {
+  background: linear-gradient(135deg, rgba(118, 146, 108, 0.72) 0%, rgba(76, 102, 72, 0.62) 100%);
+  backdrop-filter: saturate(1.3) blur(18px);
+  -webkit-backdrop-filter: saturate(1.3) blur(18px);
+  border-color: rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+  --wp-soft: #f1f5f9;
+  --wp-muted: rgba(255, 255, 255, 0.85);
+  --wp-accent: #ffffff;
+  --wp-success: #ffffff;
+  --wp-pill-bg: transparent;
+  --wp-pill-line: rgba(255, 255, 255, 0.65);
+  --wp-track: rgba(255, 255, 255, 0.28);
+}
+
+.widget-preview.is-glass .wp-dot,
+.widget-preview.is-glass .wp-fill::after {
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.65);
 }
 
 .wp-top {

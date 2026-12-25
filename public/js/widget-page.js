@@ -1,6 +1,7 @@
 const params = new URLSearchParams(location.search);
 const group = (params.get('group') || '').trim();
-const theme = params.get('theme') === 'light' ? 'light' : 'dark';
+const rawTheme = params.get('theme');
+const theme = rawTheme === 'light' || rawTheme === 'glass' ? rawTheme : 'dark';
 document.documentElement.setAttribute('data-theme', theme);
 
 const root = document.getElementById('widget-root');

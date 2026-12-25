@@ -4,14 +4,14 @@
 export function buildScriptableCode({ origin, groupName, theme = 'dark' }) {
   const safeOrigin = String(origin || 'https://kpk-schedule.kpk-college.workers.dev').replace(/\/+$/, '');
   const safeGroup = String(groupName || '921-ИСиП').trim();
-  const safeTheme = theme === 'light' ? 'light' : 'dark';
+  const safeTheme = theme === 'light' || theme === 'glass' ? theme : 'dark';
 
   return `// Виджет расписания КПК для Scriptable (iOS)
 // Создано на ${safeOrigin}
 // Группу можно сменить здесь или в настройках виджета iOS -> Parameter
 
 const GROUP = (args.widgetParameter || ${JSON.stringify(safeGroup)}).trim();
-const THEME = ${JSON.stringify(safeTheme)}; // "dark" или "light"
+const THEME = ${JSON.stringify(safeTheme)}; // "dark", "light" или "glass" (прозрачная тема iOS)
 const API_BASE = ${JSON.stringify(safeOrigin)};
 
 const PALETTES = {
@@ -26,7 +26,10 @@ const PALETTES = {
     success: '#34d399',
     warn: '#fbbf24',
     pillBg: '#1e2840',
+    pillBorder: null,
+    pillBorderAlpha: 1,
     track: '#25314d',
+    trackAlpha: 1,
   },
   light: {
     bgTop: '#ffffff',
@@ -39,11 +42,31 @@ const PALETTES = {
     success: '#0f9f6e',
     warn: '#b45309',
     pillBg: '#ecedff',
+    pillBorder: null,
+    pillBorderAlpha: 1,
     track: '#dde2f0',
+    trackAlpha: 1,
+  },
+  glass: {
+    bgTop: null,
+    bgBottom: null,
+    text: '#ffffff',
+    soft: '#f1f5f9',
+    muted: '#e2e8f0',
+    accent: '#ffffff',
+    accent2: '#ffffff',
+    success: '#ffffff',
+    warn: '#ffffff',
+    pillBg: null,
+    pillBorder: '#ffffff',
+    pillBorderAlpha: 0.65,
+    track: '#ffffff',
+    trackAlpha: 0.28,
   },
 };
 
-const p = PALETTES[THEME === 'light' ? 'light' : 'dark'];
+const p = PALETTES[THEME] || PALETTES.dark;
+const isGlass = THEME === 'glass';
 
 async function loadData() {
   const url = API_BASE + '/api/widget?group=' + encodeURIComponent(GROUP);
@@ -66,7 +89,7 @@ function drawProgressBar(progress, barColor) {
   const trackPath = new Path();
   trackPath.addRoundedRect(new Rect(0, y, width, trackH), 4, 4);
   dc.addPath(trackPath);
-  dc.setFillColor(new Color(p.track));
+  dc.setFillColor(new Color(p.track, p.trackAlpha == null ? 1 : p.trackAlpha));
   dc.fillPath();
 
   const ratio = Math.max(0.03, Math.min(1, Number(progress || 0) / 100));
@@ -89,12 +112,16 @@ function drawProgressBar(progress, barColor) {
 
 function buildWidget(data) {
   const w = new ListWidget();
-  const grad = new LinearGradient();
-  grad.colors = [new Color(p.bgTop), new Color(p.bgBottom)];
-  grad.locations = [0, 1];
-  grad.startPoint = new Point(0, 0);
-  grad.endPoint = new Point(1, 1);
-  w.backgroundGradient = grad;
+  if (isGlass) {
+    w.backgroundColor = new Color('#000000', 0);
+  } else {
+    const grad = new LinearGradient();
+    grad.colors = [new Color(p.bgTop), new Color(p.bgBottom)];
+    grad.locations = [0, 1];
+    grad.startPoint = new Point(0, 0);
+    grad.endPoint = new Point(1, 1);
+    w.backgroundGradient = grad;
+  }
   w.setPadding(14, 16, 14, 16);
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   if (data.siteUrl) w.url = data.siteUrl;
@@ -142,7 +169,12 @@ function buildWidget(data) {
   if (data.cabinet) {
     mid.addSpacer(8);
     const pill = mid.addStack();
-    pill.backgroundColor = new Color(p.pillBg);
+    if (p.pillBg) {
+      pill.backgroundColor = new Color(p.pillBg);
+    } else {
+      pill.borderWidth = 1.25;
+      pill.borderColor = new Color(p.pillBorder || p.soft, p.pillBorderAlpha == null ? 0.65 : p.pillBorderAlpha);
+    }
     pill.cornerRadius = 10;
     pill.setPadding(5, 9, 5, 9);
     const cab = pill.addText(data.cabinet);
@@ -221,7 +253,7 @@ function buildWidget(data) {
 
 function buildErrorWidget(msg) {
   const w = new ListWidget();
-  w.backgroundColor = new Color(p.bgTop);
+  w.backgroundColor = isGlass ? new Color('#000000', 0) : new Color(p.bgTop);
   w.setPadding(16, 16, 16, 16);
   const title = w.addText('Расписание КПК');
   title.font = Font.boldSystemFont(15);

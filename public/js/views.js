@@ -2638,8 +2638,10 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
   const safeOrigin = String(origin || location.origin).replace(/\/+$/, '');
   const selectedGroup = groupName || (groups[0]?.name || '921-ИСиП');
   const isIos = os !== 'android';
-  const isLight = theme === 'light';
-  const widgetPageUrl = `${safeOrigin}/widget.html?group=${encodeURIComponent(selectedGroup)}&theme=${isLight ? 'light' : 'dark'}`;
+  const safeTheme = theme === 'light' || theme === 'glass' ? theme : 'dark';
+  const isLight = safeTheme === 'light';
+  const isGlass = safeTheme === 'glass';
+  const widgetPageUrl = `${safeOrigin}/widget.html?group=${encodeURIComponent(selectedGroup)}&theme=${safeTheme}`;
 
   return `
     <div class="modal" data-modal="widget-setup">
@@ -2675,10 +2677,10 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
 
           <div class="widget-tabs widget-tabs--theme" role="tablist" aria-label="Тема виджета">
             <button
-              class="widget-tab ${!isLight ? 'is-active' : ''}"
+              class="widget-tab ${safeTheme === 'dark' ? 'is-active' : ''}"
               type="button"
               role="tab"
-              aria-selected="${!isLight}"
+              aria-selected="${safeTheme === 'dark'}"
               data-widget-theme="dark"
             >${icon('moon', 'icon--sm')}<span>Тёмная</span></button>
             <button
@@ -2688,6 +2690,13 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
               aria-selected="${isLight}"
               data-widget-theme="light"
             >${icon('sun', 'icon--sm')}<span>Светлая</span></button>
+            <button
+              class="widget-tab ${isGlass ? 'is-active' : ''}"
+              type="button"
+              role="tab"
+              aria-selected="${isGlass}"
+              data-widget-theme="glass"
+            >${icon('sparkle', 'icon--sm')}<span>Прозрачная</span></button>
           </div>
         </div>
 
@@ -2703,7 +2712,7 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
           </select>
         </div>
 
-        <div class="widget-preview ${isLight ? 'is-light' : 'is-dark'}" aria-label="Предпросмотр виджета">
+        <div class="widget-preview is-${safeTheme}" aria-label="Предпросмотр виджета">
           <div class="wp-top">
             <span class="wp-day"><span class="wp-dot"></span>ПОНЕДЕЛЬНИК</span>
             <span class="wp-time">08:50 – 09:35</span>
@@ -2744,7 +2753,11 @@ export function widgetModalHTML({ os = 'ios', theme = 'dark', groupName = '', gr
                 <li>Перейдите на рабочий стол iPhone, зажмите пустое место → <strong>«Править» → «Добавить виджет»</strong> (или <strong>«+»</strong> вверху слева) → выберите <strong>Scriptable</strong> (средний размер) → <strong>«Добавить виджет»</strong> → нажмите на него (или зажмите → <strong>«Изменить виджет»</strong>) и в поле <em>Script</em> выберите созданный скрипт.</li>
               </ol>
               <p class="widget-note">
-                Подсказка: чтобы сменить группу потом, просто впишите её название (например, <code>${e(selectedGroup)}</code>) в поле <em>Parameter</em> в настройках виджета — пересоздавать скрипт не нужно.
+                ${
+                  isGlass
+                    ? 'Для прозрачной/стеклянной темы iPhone убрана сплошная заливка фона и плашки кабинета (вместо неё — тонкая обводка), чтобы текст не скрывался белым блоком.'
+                    : `Подсказка: чтобы сменить группу потом, просто впишите её название (например, <code>${e(selectedGroup)}</code>) в поле <em>Parameter</em> в настройках виджета — пересоздавать скрипт не нужно.`
+                }
               </p>
             `
             : `

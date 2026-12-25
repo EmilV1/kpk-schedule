@@ -2240,7 +2240,8 @@ function onDocumentClick(event) {
 
   const widgetThemeBtn = target.closest('[data-widget-theme]');
   if (widgetThemeBtn) {
-    state.widgetModal.theme = widgetThemeBtn.dataset.widgetTheme === 'light' ? 'light' : 'dark';
+    const nextTheme = widgetThemeBtn.dataset.widgetTheme;
+    state.widgetModal.theme = nextTheme === 'light' || nextTheme === 'glass' ? nextTheme : 'dark';
     renderWidgetModal();
     return;
   }

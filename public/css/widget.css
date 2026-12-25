@@ -39,6 +39,29 @@
   --line: #e4e7f0;
 }
 
+[data-theme='glass'] {
+  --bg-top: transparent;
+  --bg-bottom: transparent;
+  --text: #ffffff;
+  --soft: #f1f5f9;
+  --muted: rgba(255, 255, 255, 0.85);
+  --accent: #ffffff;
+  --accent-2: #ffffff;
+  --success: #ffffff;
+  --warn: #ffffff;
+  --pill-bg: transparent;
+  --pill-line: rgba(255, 255, 255, 0.65);
+  --track: rgba(255, 255, 255, 0.28);
+  --line: rgba(255, 255, 255, 0.35);
+}
+
+[data-theme='glass'] .widget-card {
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: saturate(1.3) blur(18px);
+  -webkit-backdrop-filter: saturate(1.3) blur(18px);
+  box-shadow: none;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
