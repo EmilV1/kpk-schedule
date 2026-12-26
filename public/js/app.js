@@ -63,6 +63,7 @@ const SESSION_GRADES_KEY = 'kpk:session-grades';
 const ATTENDANCE_KEY = 'kpk:attendance';
 const SEEN_UPDATES_KEY = 'kpk:seen-updates';
 const VISITOR_ID_KEY = 'kpk:visitor-id';
+const WINTER_BALL_PROMO_ENABLED = false;
 const WINTER_BALL_DISMISSED_KEY = 'kpk:winter-ball-dismissed-at';
 const WINTER_BALL_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 
@@ -263,6 +264,37 @@ function teacherHash(teacher, weekStart) {
 /* Рендер                                                              */
 /* ------------------------------------------------------------------ */
 
+let lastNavSection = '';
+let navIndicatorReady = false;
+
+function syncNavIndicator(immediate = false) {
+  const nav = $('.nav');
+  const indicator = nav?.querySelector('.nav__indicator');
+  if (!nav || !indicator) return;
+  const activeLink = nav.querySelector('.nav__link.is-active');
+  if (!activeLink || getComputedStyle(indicator).display === 'none') {
+    indicator.classList.remove('is-visible');
+    return;
+  }
+
+  const x = activeLink.offsetLeft;
+  const w = activeLink.offsetWidth;
+  if (immediate || !navIndicatorReady) {
+    indicator.style.transition = 'none';
+    indicator.style.width = `${w}px`;
+    indicator.style.transform = `translateX(${x}px)`;
+    indicator.classList.add('is-visible');
+    void indicator.offsetWidth;
+    indicator.style.transition = '';
+    navIndicatorReady = true;
+    return;
+  }
+
+  indicator.style.width = `${w}px`;
+  indicator.style.transform = `translateX(${x}px)`;
+  indicator.classList.add('is-visible');
+}
+
 function updateHeader() {
   const navMap = {
     schedule: 'schedule',
@@ -274,11 +306,36 @@ function updateHeader() {
     attendance: 'attendance',
   };
   const active = navMap[state.route.name] || '';
+  const sectionChanged = Boolean(lastNavSection && active && lastNavSection !== active);
   for (const link of $$('[data-nav]')) {
-    link.classList.toggle('is-active', link.dataset.nav === active);
-    if (link.dataset.nav === active) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    const isNowActive = link.dataset.nav === active;
+    link.classList.toggle('is-active', isNowActive);
+    if (isNowActive) {
+      link.setAttribute('aria-current', 'page');
+      if (sectionChanged) {
+        link.classList.remove('is-switching');
+        void link.offsetWidth;
+        link.classList.add('is-switching');
+        clearTimeout(link._switchTimer);
+        link._switchTimer = setTimeout(() => link.classList.remove('is-switching'), 460);
+      }
+    } else {
+      link.removeAttribute('aria-current');
+      link.classList.remove('is-switching');
+    }
   }
+  syncNavIndicator(false);
+  if (sectionChanged) {
+    const app = $('#app');
+    if (app) {
+      app.classList.remove('is-nav-transition');
+      void app.offsetWidth;
+      app.classList.add('is-nav-transition');
+      clearTimeout(app._navAnimTimer);
+      app._navAnimTimer = setTimeout(() => app.classList.remove('is-nav-transition'), 340);
+    }
+  }
+  lastNavSection = active;
 
   const pill = $('#group-pill');
   if (pill) {
@@ -1429,6 +1486,7 @@ function goUpdateModalStep(step) {
  * Показывает приглашение на сайт зимнего бала, если с последнего закрытия прошло больше 2 дней.
  */
 function maybeOpenWinterBallModal() {
+  if (!WINTER_BALL_PROMO_ENABLED) return;
   if ($('.modal')) return;
   const dismissedAt = Number(storage.get(WINTER_BALL_DISMISSED_KEY, 0)) || 0;
   if (Date.now() - dismissedAt < WINTER_BALL_TTL_MS) return;
@@ -2435,6 +2493,10 @@ document.addEventListener('keydown', onDocumentKeydown);
 
 window.addEventListener('hashchange', () => {
   applyRoute().then(() => trackVisit(state.route.name));
+});
+
+window.addEventListener('resize', () => {
+  syncNavIndicator(true);
 });
 
 init();
